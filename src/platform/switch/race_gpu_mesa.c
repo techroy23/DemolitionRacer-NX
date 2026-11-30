@@ -50,6 +50,7 @@ static uint64_t now_ns(void) {
  * Its standalone draw/restore function is not used in a borrowed context. */
 #define RACE_GPU_SHARED_CONTEXT
 #include "store_fbo_readback.inc"
+#define RACE_GPU_PHASE_TIMING
 #define gpu_replay submit_ordered_replay_jobs
 #include "submit_replay_jobs.inc"
 #undef gpu_replay
@@ -133,12 +134,18 @@ static bool context_current(const Gpu *gpu) {
 }
 static bool begin_operation(Gpu *gpu,SavedGraphicsState *s) {
     if (!gpu || gpu->failed || gpu->drained) return false;
-    if (context_current(gpu) && capture_graphics_state(s,gpu->perspective)) return true;
+    const uint64_t start=now_ns();
+    if (context_current(gpu) && capture_graphics_state(s,gpu->perspective)) {
+        gpu->counts.capture_ns+=now_ns()-start;
+        return true;
+    }
     gpu->failed=true;
     return false;
 }
 static bool end_operation(Gpu *gpu,const SavedGraphicsState *s,bool ok) {
+    const uint64_t restore_start=now_ns();
     bool restored=restore_graphics_state(s);
+    gpu->counts.restore_ns+=now_ns()-restore_start;
     if (!ok || !restored) gpu->failed=true;
     return ok && restored;
 }
@@ -293,6 +300,7 @@ static bool emit_native_ot(Gpu *gpu,const ReplayNativeOt *ot) {
             while(end<total && !is_tiled_raster(&jobs[end])) ++end;
             if(!emit_raster(gpu,jobs+first,end-first,ot->words,ot->word_count,NULL)) return false;
         } else {
+            const uint64_t schedule_start=now_ns();
             PackedWordRectangle bounds[MAX_BATCH_JOBS]={destination_words(&jobs[first])};
             while(end<total && is_tiled_raster(&jobs[end])) {
                 const unsigned count=end-first;
@@ -318,6 +326,7 @@ static bool emit_native_ot(Gpu *gpu,const ReplayNativeOt *ot) {
             if(count>gpu->counts.peak_batch_jobs) gpu->counts.peak_batch_jobs=count;
             TileSchedule *schedule=count>1 ? &gpu->tiles : NULL;
             if(schedule) build_tile_schedule(schedule,bounds,count);
+            gpu->counts.schedule_ns+=now_ns()-schedule_start;
             if(!emit_raster(gpu,jobs+first,count,NULL,0,schedule)) return false;
         }
         first=end;

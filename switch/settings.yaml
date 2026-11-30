@@ -10,7 +10,7 @@
 # TRACE = per-frame timing and other details; use for short tests
 LOG: DEBUG
 
-# true shows the on-screen FPS counter; false hides it.
+# true shows a sharp FPS counter over the game; false hides it.
 # It counts frames sent to the display, including repeats.
 FPS_OVERLAY: true
 
@@ -28,8 +28,19 @@ DISPLAY_WORKER: true
 
 # STOCK uses the original car detail distance. EXTENDED keeps detailed cars
 # visible a little farther away.
-CAR_LOD: STOCK
+CAR_LOD: EXTENDED
 
 # STOCK uses the original scenery distance. EXTENDED can show more of the
 # track ahead on supported circuits without loading extra sections.
-TRACK_DISTANCE: STOCK
+TRACK_DISTANCE: EXTENDED
+
+# Experimental: reduce shimmer on angled track textures.
+# OFF keeps stock graphics. Try x2, x4, x8, or x16; higher can cost more CPU time.
+ANISOTROPIC_FILTER: x16
+
+# Experimental: smooth stock track edges. OFF, x2, or x4.
+MSAA: x4
+
+# Experimental: split eligible track polygons to reduce texture warping.
+# OFF, x2, x4, x8, x16, or x32. The game may use less. With MSAA, subdivision only affects the resolved image.
+TESSELLATION: x32

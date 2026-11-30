@@ -27,6 +27,12 @@ static bool perspective_requested;
 bool switch_live_race_perspective_permitted(void) { return perspective_requested; }
 
 bool switch_live_race_gpu_permitted(void) { return permitted; }
+static char perf_log[4096];
+void switch_live_race_gpu_debug(const char *message) {
+    fprintf(stderr,"DEBUG %s\n",message);
+    size_t used=strlen(perf_log);
+    snprintf(perf_log+used,sizeof perf_log-used,"%s\n",message);
+}
 void switch_live_race_gpu_log(const char *message) { fprintf(stderr,"%s\n",message); }
 _Noreturn void switch_abort_game(const char *why) { fprintf(stderr,"expected stop: %s\n",why); longjmp(stopped,1); }
 uint64_t docked_presenter_context_generation(void) { return 42; }
@@ -193,16 +199,20 @@ extern uint32 scene_800456AC(uint32);
 extern uint32 sub_80042754(void);
 extern uint32 sub_80039A10(void);
 extern void game_800B9374(uint32);
-sint32 switch_extra_track_section(void) { return 0; }
-void switch_record_track_extension(uint32 objects,uint32 bytes) { (void)objects; (void)bytes; abort(); }
-uint32 track_extra_packets(uint32 index,uint32 bytes) { (void)index; (void)bytes; abort(); }
+extern void sub_800416E0(uint32);
+static bool extended_test;
+static bool car_test;
+static uint32 extension_objects, extension_bytes;
+sint32 switch_extra_track_section(void) { return extended_test; }
+void switch_record_track_extension(uint32 objects,uint32 bytes) { extension_objects=objects; extension_bytes=bytes; }
+uint32 track_extra_packets(uint32 index,uint32 bytes) { assert(!index && bytes==4096); return 0x80018000u; }
 void draft_agent3_missing_dispatch_packet(uint32 target,uint32 object) {
     if(target==0x8004fddcu) scene_8004FDDC(object);
     else if(target==0x800456acu) scene_800456AC(object);
     else abort();
 }
 uint32 draft_agent2_missing_draw_otag_result(uint32 root) {
-    assert((root&0x1fffffffu)==0x2400u);
+    assert((root&0x1fffffffu)==(extended_test?0x6800u:0x2400u));
     DrawOTag(psx_addr(root,4)); return 0;
 }
 sint32 draft_agent1_missing_diagnostic(const char *format,...) { (void)format; abort(); }
@@ -291,19 +301,47 @@ static unsigned emit_test_quad(bool near_path, bool gouraud, unsigned mode)
     else w_u8(stream+29u,0x3cu);
     w_u32(0x80002000u+bucket*4u,0x2000u);
     w_u32(0x80002400u,0x2000u+bucket*4u);
-    game_800B9374(0u);
-    assert(r_u32(0x80065570u)==0x80001000u+bytes);
-    assert(r_u32(0x80002000u+bucket*4u)==0x1000u);
-    assert((r_u32(0x80001004u)>>24)==(gouraud?0x3cu:0x2cu));
+    if(extended_test) {
+        /* Real resident-section far extension, with its separate packet arena.
+         * Negative local Z keeps a deliberately large test wall in view. */
+        w_u32(0x80010018u,17000u);
+        for(unsigned i=0;i<4;++i) {
+            unsigned z=mode==7?quad_distinct_z[i]:(mode==1 || i<2)?128u:256u;
+            w_u16(vertices+8u*i+4u,z-17000u);
+        }
+        w_u32(0x800c7d64u,10u); w_u16(0x800c7db6u,3u);
+        w_u32(0x8000fbfcu,((2048u/16u+1u)<<1u)|1u);
+        w_u32(0x80081aa8u,0x80002000u);
+        w_u32(0x800654f0u,0x1201u); w_u32(0x80006800u,0x2400u);
+        w_u32(0x8004fcb0u,0x8004ffdcu); w_u32(0x8004fcb4u,0x800501a8u);
+        w_u32(0x8004fcb8u,0x80050348u);
+    }
+    if(car_test) {
+        /* Both car LODs use this original model dispatcher. Keep their
+         * packets affine; track depths must not leak into car draws. */
+        extern uint32 sub_8003B898(void);
+        sub_8003B898();
+        for(unsigned axis=0;axis<5;++axis)
+            xport_gte_write_control(axis,r_u32(0x80081ba4u+4u*axis));
+        sub_800416E0(0x80010000u);
+    } else game_800B9374(0u);
+    const uint32 output=extended_test?0x80018000u:0x80001000u;
+    if(extended_test) {
+        assert(extension_objects==1u && extension_bytes==bytes);
+        assert(r_u32(0x80065570u)==0x80001000u); /* Restored cursor. */
+    } else assert(r_u32(0x80065570u)==0x80001000u+bytes);
+    assert(r_u32(0x80002000u+bucket*4u)==(output&0xffffffu));
+    assert((r_u32(output+4u)>>24)==(gouraud?0x3cu:0x2cu));
     for(unsigned i=0;i<4;++i) {
         if((mode==2 && i==0)||(mode==3 && i==3)||(mode==6 && i==0)) continue;
-        assert(r_u32(0x80001008u+i*stride)==(uint32)(quad_xy[i][0]|(quad_xy[i][1]<<16)));
+        assert(r_u32(output+8u+i*stride)==(uint32)(quad_xy[i][0]|(quad_xy[i][1]<<16)));
     }
     return bytes;
 }
 
 static void verify_producer_quad(unsigned fixture)
 {
+    extended_test=fixture>=40u;
     const unsigned mode=fixture%10u;
     const bool near_path=(fixture/10u)&1u, gouraud=(fixture/20u)&1u;
     static uint16 seed[1024*512], baseline[1024*512];
@@ -323,14 +361,16 @@ static void verify_producer_quad(unsigned fixture)
     memcpy(VRAM,seed,sizeof seed); PutDrawEnv(&env);
     permitted=true; perspective_requested=true; switch_live_race_gpu_scope(true);
     const unsigned bytes=emit_test_quad(near_path,gouraud,mode);
-    uint32 packet[13], *guest=psx_addr(0x1000,bytes);
+    uint32 packet[13], *guest=psx_addr(extended_test?0x18000u:0x1000u,bytes);
     if(mode==4) guest[bytes/4u-1u]^=0x10000u; // Unused upper half of final UV.
     if(mode==5) { switch_race_perspective_begin_arena(0x80001000u,bytes); switch_race_perspective_seal(0x80002400u); }
     memcpy(packet,guest,bytes);
     sub_80039A10();
     assert(!memcmp(packet,guest,bytes));
     assert(live_race_gpu && race_gpu_mesa_counters(live_race_gpu).tile_dispatches==1);
-    const bool enhanced=mode==0 || mode==6 || mode==7 || (near_path && mode==9);
+    const RaceGpuMesaCounters timed=race_gpu_mesa_counters(live_race_gpu);
+    assert(timed.capture_ns && timed.restore_ns && timed.schedule_ns && timed.upload_ns && timed.compute_ns);
+    const bool enhanced=!car_test && (mode==0 || mode==6 || mode==7 || (near_path && mode==9));
     const RacePerspectiveCoverage *coverage=perspective_coverage+1;
     assert(coverage->enhanced==(mode==6?1u:enhanced?2u:0u));
     assert(coverage->equal==(mode==1?2u:0u));
@@ -457,6 +497,8 @@ static void verify_perspective_wall(unsigned depth_mode)
     DrawOTag(packet);
     }
     assert(live_race_gpu && race_gpu_mesa_counters(live_race_gpu).tile_dispatches==1);
+    const RaceGpuMesaCounters timed=race_gpu_mesa_counters(live_race_gpu);
+    assert(timed.capture_ns && timed.restore_ns && timed.schedule_ns && timed.upload_ns && timed.compute_ns);
     const uint32 *sample=psx_addr(0x800c7488,512);
     PSX_RECT rectangle={sample_x,page+sample_y,1,1};
     assert(StoreImage(&rectangle,(uint32 *)sample)==0 && (sample[0]&65535u)==0x03e0);
@@ -487,7 +529,34 @@ static void verify_perspective_wall(unsigned depth_mode)
         PSX_RECT feedback_pixel={15,page+12,1,1};
         assert(StoreImage(&feedback_pixel,(uint32 *)sample)==0 && (sample[0]&65535u)==0x03e0);
         stock_vram[(page+12u)*1024u+15u]=0x03e0u;
-        // Even a same-valued subsequent write must replace the display override.
+        if(depth_mode==6) {
+        // One ordered batch: three writes to the even half must keep the last
+        // committed value (including same-valued affine clears); a transparent
+        // write to its odd neighbor must retain the earlier display override.
+        const unsigned neighbor=sample_x+1u;
+        uint8 before_neighbor[4];
+        glReadPixels(neighbor,sample_y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,before_neighbor);
+        uint32 *overwrite=psx_addr(0x4000,64);
+        const uint32 ordered[]={0x0bffffffu,
+            0x6800f800u,sample_x|(sample_y<<16),
+            0x680000f8u,sample_x|(sample_y<<16),
+            0x6800f800u,sample_x|(sample_y<<16),
+            0xe1000114u,0x65000000u,neighbor|(sample_y<<16),0u,0x10001u};
+        memcpy(overwrite,ordered,sizeof ordered);
+        const RaceGpuMesaCounters before_overwrite=race_gpu_mesa_counters(live_race_gpu);
+        DrawOTag(overwrite);
+        const RaceGpuMesaCounters after_overwrite=race_gpu_mesa_counters(live_race_gpu);
+        assert(after_overwrite.jobs-before_overwrite.jobs==4);
+        assert(after_overwrite.tile_dispatches-before_overwrite.tile_dispatches==1);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+        assert(race_gpu_mesa_scanout(live_race_gpu,0,page,320,240,0,0,320,240,0,0)==name);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
+        glReadPixels(sample_x,sample_y,2,1,GL_RGBA,GL_UNSIGNED_BYTE,colors);
+        assert(glGetError()==GL_NO_ERROR && colors[0]==0 && colors[1]==255 && colors[2]==0);
+        assert(!memcmp(colors+4,before_neighbor,4));
+        puts("Ordered display cache: last committed even half, transparent odd half preserved");
+        }
+        // Mode 0 separately proves a serial same-valued transfer clears override.
         uint32 same_affine_pixel=0x03e0u;
         assert(LoadImagePSX(&rectangle,&same_affine_pixel)==0);
         glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
@@ -568,6 +637,8 @@ static void verify_planar_diagonal(unsigned flipped)
     printf("Planar diagonal %u: %u changed colors, %u exact shared-edge samples, affine handoff\n",flipped,changed,diagonal_samples);
 }
 
+#include "live_native_race_sidecar.inc"
+#include "live_native_race_perf.inc"
 int main(int argc,char **argv){
     const EGLAttrib attrs[]={0x3203,strtol(getenv("DRACER_ANGLE_BACKEND"),NULL,0),EGL_NONE};
     const EGLint cfg_attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
@@ -580,7 +651,12 @@ int main(int argc,char **argv){
     EGLContext ctx=eglCreateContext(d,cfg,EGL_NO_CONTEXT,ctx_attrs);
     EGLSurface surf=eglCreatePbufferSurface(d,cfg,surf_attrs);
     assert(eglMakeCurrent(d,surf,surf,ctx));
+    printf("Host GLES: %s / %s\n",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+    if(argc==2 && !strcmp(argv[1],"--perf-windows")) { verify_perf_windows(); return 0; }
+    if(argc==2 && !strcmp(argv[1],"--sidecar")) { verify_sidecar_lifetime(); return 0; }
 #ifdef TEST_REAL_SCENE_PRODUCER
+    if(argc==2 && !strcmp(argv[1],"--producer-bench")) { benchmark_producer(); benchmark_sidecar(); benchmark_gpu_queue(); return 0; }
+    if(argc==3 && !strcmp(argv[1],"--car")) { car_test=true; verify_producer_quad((unsigned)atoi(argv[2])); return 0; }
     if(argc==3 && !strcmp(argv[1],"--quad")) { verify_producer_quad((unsigned)atoi(argv[2])); return 0; }
     if(argc==3 && !strcmp(argv[1],"--near")) { verify_near_fixture((unsigned)atoi(argv[2])); return 0; }
 #endif
@@ -627,6 +703,27 @@ int main(int argc,char **argv){
     switch_live_race_gpu_scope(false);
     assert(!live_race_gpu && live_race_latched && VRAM[8*1024]==0xffffu);
     assert(gpu_present()==1 && scanouts==1 && stock_uploads==1);
+    /* Same process, real scope exit -> menus -> next solo race. */
+    memcpy(ot,packet,sizeof packet);
+    switch_live_race_gpu_scope(true);
+    assert(live_race_armed && !live_race_latched);
+    DrawOTag(ot);
+    assert(live_race_gpu && race_gpu_mesa_counters(live_race_gpu).jobs==1);
+    assert(gpu_present()==1 && scanouts==2);
+    switch_live_race_gpu_before_stock_present();
+    assert(!live_race_gpu && live_race_latched);
+    /* A redundant true cannot clear a mid-race safety latch. */
+    switch_live_race_gpu_scope(true);
+    DrawOTag(ot);
+    assert(!live_race_gpu && live_race_latched);
+    switch_live_race_gpu_scope(false);
+    switch_live_race_gpu_scope(false);
+    switch_live_race_gpu_scope(true);
+    assert(!live_race_latched);
+    DrawOTag(ot);
+    assert(live_race_gpu);
+    switch_live_race_gpu_scope(false);
+    puts("Lifecycle: second and third solo race rearmed, mid-race stock latch preserved");
     puts("Generated native hooks: default stock, exact STORE, GPU-only scanout, late rejection, exact stock handoff passed");
     return 0;
 }

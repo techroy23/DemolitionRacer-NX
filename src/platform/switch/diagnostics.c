@@ -24,6 +24,70 @@ const char *diagnostics_level_name(DiagnosticLevel level)
     }
 }
 
+/* Unsupported legacy experiment keys are diagnostic-only. Values are sanitized
+ * to a fixed vocabulary and never activate a renderer feature. */
+static const char *const unsupported_keys[] = {"ANISOTROPIC_FILTER", "MSAA", "TESSELLATION"};
+static const char *const unsupported_values[] = {"absent", "OFF", "x2", "x4", "x8", "x16", "x32", "unrecognized", "malformed", "duplicate"};
+
+bool diagnostics_setting_line(const DiagnosticSettings *c, unsigned index, char *line, size_t capacity)
+{
+    const char *keys[] = {"LOG", "FPS_OVERLAY", "UPSCALE", "DISPLAY_FILTER", "DISPLAY_WORKER", "CAR_LOD", "TRACK_DISTANCE"};
+    const char *value;
+    char scale[16];
+    int written;
+    if (index >= 10) return false;
+    if (index >= 7) {
+        unsigned code=c->unsupported_requests[index-7];
+        if (!code) return false;
+        if (code>=sizeof unsupported_values/sizeof *unsupported_values) code=7;
+        written=snprintf(line,capacity,"%s: requested=%s effective=OFF unsupported; ignored",
+                         unsupported_keys[index-7],unsupported_values[code]);
+    } else {
+        switch(index) {
+            case 0: value=diagnostics_level_name(c->level); break;
+            case 1: value=c->fps_overlay?"true":"false"; break;
+            case 2:
+                if (c->upscale) snprintf(scale,sizeof scale,"x%u",c->upscale);
+                else snprintf(scale,sizeof scale,"FIT");
+                value=scale; break;
+            case 3: value=c->display_filter==FRAMEBUFFER_FILTER_BILINEAR?"BILINEAR":"NEAREST"; break;
+            case 4: value=c->display_worker?"true":"false"; break;
+            case 5: value=c->car_lod_extended?"EXTENDED":"STOCK"; break;
+            default: value=c->track_distance_extended?"EXTENDED":"STOCK"; break;
+        }
+        written=snprintf(line,capacity,"%s: %s",keys[index],value);
+    }
+    return written>=0 && (size_t)written<capacity;
+}
+
+static bool parse_unsupported(char *key, DiagnosticSettings *c)
+{
+    for (unsigned i=0;i<3;++i) {
+        size_t length=strlen(unsupported_keys[i]);
+        if (strncmp(key,unsupported_keys[i],length) ||
+            (key[length] && key[length]!=':' && !isspace((unsigned char)key[length]))) continue;
+        if (c->unsupported_requests[i]) { c->unsupported_requests[i]=9; return true; }
+        char *separator=skip_spaces(key+length);
+        c->unsupported_requests[i]=8;
+        if (*separator!=':' || !isspace((unsigned char)separator[1])) return true;
+        char *value=skip_spaces(separator+1);
+        char quote=(*value=='\'' || *value=='"')?*value++:0;
+        char *end=value;
+        while (*end && (quote?*end!=quote:!isspace((unsigned char)*end))) ++end;
+        if (quote && *end!=quote) return true;
+        char *tail=end+(quote!=0);
+        if (*tail && !isspace((unsigned char)*tail)) return true;
+        tail=skip_spaces(tail);
+        if (*tail && *tail!='#') return true;
+        *end=0;
+        c->unsupported_requests[i]=7;
+        for (unsigned code=1;code<=6;++code)
+            if (!strcmp(value,unsupported_values[code])) c->unsupported_requests[i]=code;
+        return true;
+    }
+    return false;
+}
+
 bool diagnostics_parse_settings(FILE *settings, DiagnosticSettings *configuration)
 {
     *configuration = (DiagnosticSettings){.level = DIAGNOSTICS_INFO, .display_filter = FRAMEBUFFER_FILTER_NEAREST};
@@ -42,6 +106,7 @@ bool diagnostics_parse_settings(FILE *settings, DiagnosticSettings *configuratio
         if (first_line && strncmp(key, "\xef\xbb\xbf", 3) == 0)
             key += 3;
         first_line = false;
+        if (parse_unsupported(key, &parsed)) continue;
         unsigned field;
         for (field = 0; field < sizeof(keys) / sizeof(*keys); ++field)
         {
@@ -77,6 +142,8 @@ bool diagnostics_parse_settings(FILE *settings, DiagnosticSettings *configuratio
                         break;
                 if (parsed.level > DIAGNOSTICS_TRACE)
                     return false;
+                /* An explicit no-file request remains safe if a later field is bad. */
+                if (parsed.level == DIAGNOSTICS_OFF) configuration->level = DIAGNOSTICS_OFF;
                 break;
             case 1:
                 if (!strcmp(value, "true")) parsed.fps_overlay = true;

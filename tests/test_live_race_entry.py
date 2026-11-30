@@ -14,12 +14,20 @@ class LiveRaceEntryTest(unittest.TestCase):
         switch_block = controller.split('#if defined(AP_SWITCH)\n', 1)[1].split('#endif', 1)[0]
         platform = (root / 'src/platform/switch/platform.c').read_text()
         start = platform.index('bool switch_live_race_gpu_permitted(void)\n{')
-        end = platform.index('void switch_live_race_gpu_log(', start)
+        end = platform.index('DockedPresenterResult switch_present_race_texture(', start)
         permission_checks = platform[start:end]
         fixture = '''#include <assert.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include "diagnostics.h"
+static char entry_log[1024];
+static void switch_log(DiagnosticLevel level, const char *format, ...) {
+    (void)level;
+    va_list args; va_start(args,format);
+    vsnprintf(entry_log,sizeof entry_log,format,args); va_end(args);
+}
 typedef unsigned uint32;
 static unsigned racer_count, split_screen, demo, replay;
 static bool armed, video_initialized, gpu_active, headless, race_display_active;
@@ -39,10 +47,6 @@ static unsigned guest_read(unsigned address) {
 #define R32(address) guest_read(address)
 static void switch_set_race_display_active(bool active) { race_display_active = active; }
 static void switch_live_race_gpu_scope(bool enabled) { armed = enabled; }
-static void switch_live_race_gpu_entry_log(bool eligible, unsigned racers,
-    unsigned split, unsigned demo_mode, unsigned replay_mode) {
-    (void)eligible; (void)racers; (void)split; (void)demo_mode; (void)replay_mode;
-}
 static void evaluate(unsigned result) {
 ''' + switch_block + '''}
 static void assert_platform_stock(void) {
@@ -66,8 +70,30 @@ int main(int argc, char **argv) {
     gpu_active = false; assert_platform_stock(); gpu_active = true;
     video_initialized = false; assert_platform_stock(); video_initialized = true;
     headless = true; assert_platform_stock(); headless = false;
-    game_settings.car_lod_extended = true; assert_platform_stock(); game_settings.car_lod_extended = false;
-    game_settings.track_distance_extended = true; assert_platform_stock(); game_settings.track_distance_extended = false;
+    /* Supported geometry, filtering, scaling and worker settings are independent
+     * of GPU ownership; none may silently turn perspective off. */
+    for (unsigned car=0; car<2; ++car)
+    for (unsigned track=0; track<2; ++track)
+    for (unsigned filter=0; filter<2; ++filter)
+    for (unsigned worker=0; worker<2; ++worker)
+    for (unsigned scale=0; scale<=4; ++scale) {
+        if(scale==1) continue; /* FIT=0, x2, x3, x4. */
+        game_settings.car_lod_extended=car;
+        game_settings.track_distance_extended=track;
+        game_settings.display_filter=filter;
+        game_settings.display_worker=worker;
+        game_settings.upscale=scale;
+        assert(switch_live_race_gpu_permitted());
+        assert(switch_live_race_perspective_permitted());
+        switch_live_race_gpu_entry_log(true,16,0,0,0);
+        assert(strstr(entry_log,"reason=ready"));
+        assert(strstr(entry_log,car?"car-lod=EXTENDED":"car-lod=STOCK"));
+        assert(strstr(entry_log,track?"track-distance=EXTENDED":"track-distance=STOCK"));
+    }
+    gpu_active=false;
+    switch_live_race_gpu_entry_log(true,16,0,0,0);
+    assert(strstr(entry_log,"reason=presenter-unavailable"));
+    gpu_active=true;
     evaluate(1); assert(!armed);
     demo = 1; evaluate(0); assert(!armed); demo = 0;
     replay = 1; evaluate(0); assert(!armed); replay = 0;

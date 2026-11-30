@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 void switch_race_perspective_begin_arena(uint32_t guest_base, uint32_t size);
+/* Attach the bounded extended-track allocation to the same frame generation. */
+void switch_race_perspective_add_arena(uint32_t guest_base, uint32_t size);
 void switch_race_perspective_track_scope(bool enabled);
 void switch_race_perspective_seal(uint32_t guest_ot_head);
 bool switch_race_perspective_collecting(void);

@@ -1,19 +1,89 @@
 /* Included only in the instrumented Switch copy of pinned psx_gpu.c. */
 #include "race_gpu_mesa.h"
 #include "race_perspective.h"
+#include "race_perf.h"
 #include "docked_presenter.h"
 
 extern bool switch_live_race_gpu_permitted(void);
 extern bool switch_live_race_perspective_permitted(void);
 extern void switch_live_race_gpu_log(const char *);
+extern void switch_live_race_gpu_debug(const char *);
 extern _Noreturn void switch_abort_game(const char *);
 extern DockedPresenterResult switch_present_race_texture(const DockedPresenterBorrowedTexture *, int32_t, int32_t, FramebufferSource);
 
 static Gpu *live_race_gpu;
 static uint64_t live_race_generation;
 static bool live_race_armed, live_race_latched;
+static uint64_t live_race_scope_id;
+static const char *live_race_latch_reason="none";
+static uint64_t race_job_kinds[7];
+static struct {
+    uint64_t count, bytes, peak_us;
+    unsigned x0,y0,x1,y1,peak_x,peak_y,peak_w,peak_h;
+} race_read_window;
+static void live_race_count_jobs(const Job *jobs,unsigned count) {
+    for (unsigned i=0;i<count;++i) {
+        unsigned op=jobs[i].w[OP];
+        if (op<7) ++race_job_kinds[op];
+    }
+}
 static ReplayNativeOt live_race_ot;
 static uint32_t live_race_upload[MAX_WORDS];
+static RaceCpuProfile race_cpu_profile;
+static RaceGpuMesaCounters race_gpu_previous;
+void switch_race_perf_reset(void) {
+    memset(&race_cpu_profile,0,sizeof race_cpu_profile);
+    memset(&race_read_window,0,sizeof race_read_window);
+    memset(race_job_kinds,0,sizeof race_job_kinds);
+}
+void switch_race_perf_add(RaceCpuPhase phase,uint64_t us) {
+    race_cpu_profile_add(&race_cpu_profile,phase,us);
+}
+void switch_race_perf_report(void) {
+    static const char *names[RACE_CPU_PHASES]={"physics","scene_misc","stream","track","cars","effects","scene_tail",
+        "sidecar_clear","preflight","ot_submit","scanout","present","final_submit"};
+    RaceCpuProfile p=race_cpu_profile_take(&race_cpu_profile);
+    char line[1024];
+    snprintf(line,sizeof line,"Race ownership scope-id=%llu owner=%s stock-latched=%u reason=%s armed=%u",
+        (unsigned long long)live_race_scope_id,live_race_gpu && !live_race_latched?"gpu":"stock",
+        (unsigned)live_race_latched,live_race_latch_reason,(unsigned)live_race_armed);
+    switch_live_race_gpu_debug(line);
+    size_t used=(size_t)snprintf(line,sizeof line,"Race CPU window us/calls/max (nested):");
+    for(unsigned i=0;i<RACE_CPU_PHASES && used<sizeof line;++i) {
+        int n=snprintf(line+used,sizeof line-used," %s=%llu/%llu/%llu",names[i],
+            (unsigned long long)p.us[i],(unsigned long long)p.calls[i],(unsigned long long)p.peak_us[i]);
+        if(n<0 || (size_t)n>=sizeof line-used) break;
+        used+=(size_t)n;
+    }
+    switch_live_race_gpu_debug(line);
+    snprintf(line,sizeof line,"Race GPU workload: tri=%llu rect=%llu fill=%llu upload=%llu copy=%llu copy-row=%llu (lowered jobs, not packets or stock CPU work)",
+        (unsigned long long)race_job_kinds[TRI],(unsigned long long)race_job_kinds[REPLAY_RECT],
+        (unsigned long long)race_job_kinds[FILL],(unsigned long long)race_job_kinds[UPLOAD],
+        (unsigned long long)race_job_kinds[COPY],(unsigned long long)race_job_kinds[COPY_ROW]);
+    switch_live_race_gpu_debug(line);
+    memset(race_job_kinds,0,sizeof race_job_kinds);
+    snprintf(line,sizeof line,"Race GPU STORE window: reads=%llu bytes=%llu footprint=%u,%u..%u,%u cpu-read-max-us=%llu max-rect=%u,%u/%ux%u (synchronous CPU elapsed; footprint bounding box, not unique pixels)",
+        (unsigned long long)race_read_window.count,(unsigned long long)race_read_window.bytes,
+        race_read_window.x0,race_read_window.y0,race_read_window.x1,race_read_window.y1,
+        (unsigned long long)race_read_window.peak_us,race_read_window.peak_x,race_read_window.peak_y,
+        race_read_window.peak_w,race_read_window.peak_h);
+    switch_live_race_gpu_debug(line);
+    memset(&race_read_window,0,sizeof race_read_window);
+    if(!live_race_gpu) return;
+    RaceGpuMesaCounters c=race_gpu_mesa_counters(live_race_gpu);
+#define PERF_DELTA(field) (unsigned long long)(c.field-race_gpu_previous.field)
+#define PERF_US(field) (unsigned long long)((c.field-race_gpu_previous.field)/1000u)
+    snprintf(line,sizeof line,"Race GPU CPU window: jobs=%llu dispatches=%llu tiles=%llu serial=%llu capacity=%llu hazard=%llu capture-us=%llu restore-us=%llu schedule-us=%llu upload-us=%llu dispatch-us=%llu submit-us=%llu store-draw-us=%llu store-read-wait-us=%llu store-restore-us=%llu reads=%llu scanout-us=%llu (CPU elapsed, not GPU execution)",
+        PERF_DELTA(jobs),PERF_DELTA(dispatches),PERF_DELTA(tile_dispatches),PERF_DELTA(serial_dispatches),
+        PERF_DELTA(capacity_splits),PERF_DELTA(hazard_splits),PERF_US(capture_ns),PERF_US(restore_ns),PERF_US(schedule_ns),
+        PERF_US(upload_ns),PERF_US(compute_ns),PERF_US(dispatch_submit_ns),PERF_US(store_submit_ns),
+        PERF_US(store_wait_ns),PERF_US(store_restore_ns),PERF_DELTA(store_reads),PERF_US(scanout_submit_ns));
+#undef PERF_DELTA
+#undef PERF_US
+    switch_live_race_gpu_debug(line);
+    race_gpu_previous=c;
+}
+
 
 enum { PERSPECTIVE_PACKET_CAPACITY=8192, PERSPECTIVE_PACKET_PROBES=16 };
 typedef struct {
@@ -24,6 +94,7 @@ typedef struct {
 } RacePerspectivePacket;
 static RacePerspectivePacket perspective_packets[PERSPECTIVE_PACKET_CAPACITY];
 static uint32 perspective_arena_base, perspective_arena_end, perspective_ot_head;
+static uint32 perspective_extra_base, perspective_extra_end;
 static bool perspective_track_scope;
 typedef struct {
     uint64 recorded, matched, enhanced, equal, missing, changed, format, invalid;
@@ -51,14 +122,44 @@ void switch_race_perspective_begin_arena(uint32 guest_base, uint32 size)
 {
     perspective_track_scope=false;
     perspective_arena_end=0;
+    perspective_extra_base=perspective_extra_end=0;
     perspective_ot_head=REPLAY_OT_END;
     if (!live_race_armed || live_race_latched || !switch_live_race_perspective_permitted()) return;
+    const uint64 clear_start=xport_timer_get();
     memset(perspective_packets,0,sizeof perspective_packets);
+    switch_race_perf_add(RACE_CPU_SIDECAR_CLEAR,xport_timer_get()-clear_start);
     const uint32 base=guest_base&0x1fffffffu;
     if (base && !(base&3u) && size>=8u && base<sizeof(DRAM) && size<=sizeof(DRAM)-base) {
         perspective_arena_base=base;
         perspective_arena_end=base+size;
     } else ++perspective_bounds;
+}
+
+void switch_race_perspective_add_arena(uint32 guest_base, uint32 size)
+{
+    if (!perspective_track_scope || perspective_ot_head!=REPLAY_OT_END) return;
+    const uint32 base=guest_base&0x1fffffffu;
+    if (!perspective_extra_end && base && !(base&3u) && size>=8u &&
+        base<sizeof(DRAM) && size<=sizeof(DRAM)-base &&
+        (base>=perspective_arena_end || base+size<=perspective_arena_base)) {
+        perspective_extra_base=base;
+        perspective_extra_end=base+size;
+    } else {
+        /* Reject ambiguous ownership for the whole generation, not just one tag. */
+        ++perspective_bounds;
+        perspective_arena_end=0;
+        perspective_track_scope=false;
+    }
+}
+
+static uint32 perspective_packet_bytes(uint32 address)
+{
+    if (!perspective_arena_end) return 0;
+    if (address>=perspective_arena_base && address<perspective_arena_end)
+        return perspective_arena_end-address;
+    if (address>=perspective_extra_base && address<perspective_extra_end)
+        return perspective_extra_end-address;
+    return 0;
 }
 
 void switch_race_perspective_track_scope(bool enabled)
@@ -89,8 +190,8 @@ void switch_race_perspective_record_source(uint32 guest_address, const uint32 *p
 {
     if (!perspective_track_scope || (unsigned)source>=RACE_PERSPECTIVE_SOURCES) return;
     const uint32 address=guest_address&0x1fffffffu;
-    if ((address&3u) || address<perspective_arena_base || address>=perspective_arena_end ||
-        perspective_arena_end-address<8u || packet!=(const uint32 *)(DRAM+address)) { ++perspective_bounds; return; }
+    const uint32 available=perspective_packet_bytes(address);
+    if ((address&3u) || available<8u || packet!=(const uint32 *)(DRAM+address)) { ++perspective_bounds; return; }
     const unsigned count=(packet[0]>>24)+1u, opcode=packet[1]>>24;
     const unsigned arity=replay_perspective_arity(opcode,count-1u);
     if (!arity) {
@@ -98,7 +199,7 @@ void switch_race_perspective_record_source(uint32 guest_address, const uint32 *p
         ++perspective_producer[source][(opcode&8u)!=0].format;
         return;
     }
-    if (perspective_arena_end-address<count*4u) { ++perspective_bounds; return; }
+    if (available<count*4u) { ++perspective_bounds; return; }
     RacePerspectiveCoverage *coverage=perspective_coverage+(arity-3u);
     for (unsigned i=0;i<arity;++i)
         if (!depths[i] || depths[i]>=65535u) {
@@ -124,13 +225,14 @@ void switch_race_perspective_record_source(uint32 guest_address, const uint32 *p
 
 static const uint32_t *live_race_verified_packet_depths(uint32_t address,const uint32_t *packet,size_t body_words)
 {
-    if (!perspective_arena_end || address<perspective_arena_base || address>=perspective_arena_end) return NULL;
+    const uint32 available=perspective_packet_bytes(address);
+    if (available<8u) return NULL;
     const unsigned arity=replay_perspective_arity(packet[1]>>24,body_words);
     if (!arity) return NULL;
     RacePerspectiveCoverage *coverage=perspective_coverage+(arity-3u);
     const RacePerspectivePacket *entry=perspective_packet_slot(address);
     if (!entry || entry->address!=address) { ++coverage->missing; return NULL; }
-    if (perspective_arena_end-address<(body_words+1u)*4u ||
+    if (available<(body_words+1u)*4u ||
         (entry->words[0]>>24)!=body_words || memcmp(entry->words,packet,(body_words+1u)*4u)) {
         ++coverage->changed;
         ++perspective_producer[entry->source][arity-3u].changed;
@@ -151,6 +253,7 @@ void switch_live_race_gpu_shutdown(void)
     perspective_arena_end=0;
     perspective_track_scope=false;
     if (live_race_gpu) {
+        switch_race_perf_report();
         if (switch_live_race_perspective_permitted() || perspective_coverage[0].recorded || perspective_coverage[1].recorded) {
             char coverage[512];
             for (unsigned i=0;i<2;++i) {
@@ -161,7 +264,7 @@ void switch_live_race_gpu_shutdown(void)
                     (unsigned long long)c->format,(unsigned long long)c->invalid,
                     (unsigned long long)c->producer[RACE_PERSPECTIVE_RTPT],(unsigned long long)c->producer[RACE_PERSPECTIVE_RTPS],
                     (unsigned long long)c->producer[RACE_PERSPECTIVE_CLIP],(unsigned long long)c->producer[RACE_PERSPECTIVE_SUBDIVIDE]);
-                switch_live_race_gpu_log(coverage);
+                switch_live_race_gpu_debug(coverage);
             }
             for (unsigned source=RACE_PERSPECTIVE_NEAR_LEAF;source<RACE_PERSPECTIVE_SOURCES;++source)
                 for (unsigned i=0;i<2;++i) {
@@ -173,11 +276,11 @@ void switch_live_race_gpu_shutdown(void)
                         (unsigned long long)c->changed,(unsigned long long)c->format,(unsigned long long)c->invalid,
                         (unsigned long long)c->producer[RACE_PERSPECTIVE_RTPT],(unsigned long long)c->producer[RACE_PERSPECTIVE_RTPS],
                         (unsigned long long)c->producer[RACE_PERSPECTIVE_CLIP],(unsigned long long)c->producer[RACE_PERSPECTIVE_SUBDIVIDE]);
-                    switch_live_race_gpu_log(coverage);
+                    switch_live_race_gpu_debug(coverage);
                 }
             snprintf(coverage,sizeof coverage,"Race perspective sidecar: bounds=%llu probe_full=%llu duplicate=%llu",
                 (unsigned long long)perspective_bounds,(unsigned long long)perspective_capacity,(unsigned long long)perspective_duplicate);
-            switch_live_race_gpu_log(coverage);
+            switch_live_race_gpu_debug(coverage);
         }
         const RaceGpuMesaCounters stats = race_gpu_mesa_counters(live_race_gpu);
         char line[512];
@@ -193,6 +296,7 @@ void switch_live_race_gpu_shutdown(void)
         switch_live_race_gpu_log(line);
         race_gpu_mesa_close(live_race_gpu);
         live_race_gpu = NULL;
+        memset(&race_gpu_previous,0,sizeof race_gpu_previous);
     }
     memset(perspective_coverage,0,sizeof perspective_coverage);
     memset(perspective_producer,0,sizeof perspective_producer);
@@ -212,6 +316,7 @@ static void live_race_handoff(const char *reason)
              "Live race GPU: restored VRAM before %s; stock latched", reason);
     switch_live_race_gpu_log(handoff_message);
     live_race_latched = true;
+    live_race_latch_reason = reason;
     switch_live_race_gpu_shutdown();
 }
 
@@ -226,6 +331,20 @@ void switch_live_race_gpu_scope(bool enabled)
         perspective_arena_end=0;
         perspective_track_scope=false;
         live_race_handoff("leaving single-player race");
+    }
+    if (enabled && !live_race_armed) {
+        /* A new solo scope may rearm. Repeated true inside the same race MUST
+         * NOT clear a handoff/failure latch or retry an unsafe GPU state. */
+        live_race_latched = false;
+        live_race_latch_reason = "none";
+        ++live_race_scope_id;
+        memset(&race_cpu_profile,0,sizeof race_cpu_profile);
+        memset(&race_read_window,0,sizeof race_read_window);
+        memset(race_job_kinds,0,sizeof race_job_kinds);
+        char line[160];
+        snprintf(line,sizeof line,"Race ownership scope-id=%llu owner=stock stock-latched=0 reason=none armed=1 (awaiting eligible OT)",
+                 (unsigned long long)live_race_scope_id);
+        switch_live_race_gpu_debug(line);
     }
     live_race_armed = enabled;
 }
@@ -244,6 +363,7 @@ static void live_race_submit(const Job *jobs, unsigned count, const uint32_t *wo
 {
     if (count && !race_gpu_mesa_submit(live_race_gpu, jobs, count, words, word_count, NULL))
         switch_abort_game("Live race GPU submission failed; no stock retry");
+    live_race_count_jobs(jobs,count);
 }
 
 static bool live_race_draw_ot(uint32 *ordering_table)
@@ -271,8 +391,10 @@ static bool live_race_draw_ot(uint32 *ordering_table)
     const bool perspective=switch_live_race_perspective_permitted();
     const bool consumes_perspective_arena=perspective_arena_end && head==perspective_ot_head;
     const uint64 matched_before=perspective_coverage[0].matched+perspective_coverage[1].matched;
+    const uint64 preflight_start=xport_timer_get();
     ReplayOtStatus status = replay_prepare_native_ot_with_depths(&live_race_ot, initial, &range, 1, head,
         REPLAY_OT_MAX_TAGS, &error, perspective && consumes_perspective_arena ? live_race_verified_packet_depths : NULL);
+    switch_race_perf_add(RACE_CPU_PREFLIGHT,xport_timer_get()-preflight_start);
     if (consumes_perspective_arena) {
         perspective_arena_end=0;
         perspective_track_scope=false;
@@ -287,14 +409,18 @@ static bool live_race_draw_ot(uint32 *ordering_table)
         live_race_gpu = race_gpu_mesa_open_current_with_perspective(perspective);
         if (!live_race_gpu || !race_gpu_mesa_seed(live_race_gpu, VRAM)) {
             live_race_latched = true;
+            live_race_latch_reason = "backend-open-or-seed-failed";
             switch_live_race_gpu_shutdown();
             return false;
         }
         switch_live_race_gpu_log(perspective ? "Live race GPU: single-player ownership active (ordered tiles, presentation perspective)" :
                                       "Live race GPU: single-player ownership active (ordered tiles)");
     }
+    const uint64 submit_start=xport_timer_get();
     if (!race_gpu_mesa_submit_ot(live_race_gpu, &live_race_ot))
         switch_abort_game("Live race GPU OT submission failed; no stock retry");
+    live_race_count_jobs(live_race_ot.plan.jobs,live_race_ot.plan.count);
+    switch_race_perf_add(RACE_CPU_OT_SUBMIT,xport_timer_get()-submit_start);
     if (perspective && perspective_coverage[0].matched+perspective_coverage[1].matched!=matched_before)
         for (unsigned job=0;job<live_race_ot.plan.count;++job) {
             const uint32 *w=live_race_ot.plan.jobs[job].w;
@@ -346,9 +472,32 @@ static bool live_race_store(const PSX_RECT *rectangle, uint16_t *destination)
         live_race_handoff("non-race StoreImage consumer");
         return false;
     }
+    const uint64_t read_start=xport_timer_get();
     switch (race_gpu_store(race_gpu_mesa_gather, live_race_gpu, rectangle->x, rectangle->y,
                            rectangle->w, rectangle->h, destination, 512u)) {
-        case RACE_GPU_COMPLETE: return true;
+        case RACE_GPU_COMPLETE: {
+            const uint64_t elapsed=xport_timer_get()-read_start;
+            const unsigned x=gpu_wrap_x(rectangle->x),y=gpu_wrap_y(rectangle->y);
+            const unsigned x1=x+rectangle->w,y1=y+rectangle->h;
+            /* A wrapped horizontal read touches both VRAM edges. */
+            const unsigned bound_x0=x1>1024u?0u:x,bound_x1=x1>1024u?1024u:x1;
+            if (!race_read_window.count) {
+                race_read_window.x0=bound_x0;race_read_window.y0=y;
+                race_read_window.x1=bound_x1;race_read_window.y1=y1;
+            }
+            if (bound_x0<race_read_window.x0) race_read_window.x0=bound_x0;
+            if (y<race_read_window.y0) race_read_window.y0=y;
+            if (bound_x1>race_read_window.x1) race_read_window.x1=bound_x1;
+            if (y1>race_read_window.y1) race_read_window.y1=y1;
+            if (!race_read_window.count || elapsed>race_read_window.peak_us) {
+                race_read_window.peak_us=elapsed;
+                race_read_window.peak_x=x;race_read_window.peak_y=y;
+                race_read_window.peak_w=rectangle->w;race_read_window.peak_h=rectangle->h;
+            }
+            ++race_read_window.count;
+            race_read_window.bytes+=(uint64_t)rectangle->w*rectangle->h*2u;
+            return true;
+        }
         case RACE_GPU_REJECTED:
             live_race_handoff("unsupported StoreImage rectangle");
             return false;
@@ -384,13 +533,17 @@ static bool live_race_present(void)
     }
     if (docked_presenter_context_generation() != live_race_generation)
         switch_abort_game("Live race GPU presenter context changed during ownership");
+    const uint64 scan_start=xport_timer_get();
     const unsigned name = race_gpu_mesa_scanout(live_race_gpu, display_x, display_y,
                          display_width, display_height, 0, 0, display_width, display_height,
                          display_offset_x, display_offset_y);
+    switch_race_perf_add(RACE_CPU_SCANOUT,xport_timer_get()-scan_start);
     if (!name) switch_abort_game("Live race GPU scanout failed");
     const DockedPresenterBorrowedTexture texture = {name, live_race_generation, display_width, display_height};
     const FramebufferSource crop = {0, 0, display_width, display_height};
+    const uint64 present_start=xport_timer_get();
     const DockedPresenterResult result = switch_present_race_texture(&texture, display_width, display_height, crop);
+    switch_race_perf_add(RACE_CPU_PRESENT,xport_timer_get()-present_start);
     if (result == DOCKED_PRESENTER_SUBMITTED) return true;
     if (result == DOCKED_PRESENTER_MODE_CHANGED) {
         live_race_handoff("presenter mode change");

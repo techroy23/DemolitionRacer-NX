@@ -1,11 +1,34 @@
 # Switch graphics and performance backlog
 
-Status after `v0.2.5`. Checked items are shipped or verified as described. Unchecked items are follow-up tests or future work. Keep the stock look and timing as defaults. Change one option at a time, keep `DATA/` and saves untouched, and use local test builds for new experiments.
+Status after the default-on `v0.2.5` rebuild. Checked items are shipped or verified within the scope stated; they do not imply full hardware coverage. Eligible solo races now use GPU rasterization and presentation-only perspective correction automatically. Preserve stock gameplay, timing, game-visible VRAM, and geometry settings. Keep `DATA/` and saves untouched and isolate future experiments in local test builds.
+
+## Completed release baseline
+
+- [x] **Default solo GPU rendering:** Ordered tiled rasterization is enabled automatically for eligible solo races, with no marker files. Unsupported modes and recoverable failures retain the stock path. Extended car LOD and track distance still exclude this path.
+- [x] **Perspective correction:** Eligible track triangles, quads, near subdivision leaves, and unsplit near parents use matched projection depths. The owner reported the close-up building skew gone in the OLED test build; exact default-on release hardware coverage remains open.
+- [x] **Correctness gates:** Host tests cover ordering, texture behavior, scanout, exact game-visible readbacks, and stock VRAM handoff. Both ANGLE backends passed the relevant fixtures; these are not Switch runtime tests.
+- [x] **v0.2.5 publication:** Rebuilt with the game icon and launcher metadata, updated documentation, and verified the public release asset against the local NRO. Retail data is not included.
+- [x] **Local restore point:** Empty main checkpoint `0dc2018` preserves the default-on release source tree. This checkpoint is local, not pushed.
+- [x] **Build cleanup:** Removed stale test NROs; retained the current release, active SD-ready package, and v0.2.4 rollback. Private evidence was preserved outside the repository.
+
+## Next priorities
+
+1. **Verify the exact default-on NRO on OLED:** Launch without either legacy marker, then check several solo circuits, near scenery, crowded starts, collisions, pause, race finish, restart, saves, and return to menus. Confirm GPU ownership and any fallback from the dated log.
+2. [x] **Lifecycle transitions under GPU ownership:** The owner reports completing HOME/return, sleep/wake, dock/undock, and repeated transition testing in races and menus on the current build.
+3. **Measure hitches before optimizing:** Separate startup shader/ownership cost, CPU scene work, dispatch and readback cost, presentation waits, and audio overruns. Record tail frame times as well as averages; preserve the original race update cadence. Do not attribute slowdowns to collisions or GPU saturation without evidence.
+4. **Keep the GPU path reliable:** Expand regression coverage for race transitions, unsupported commands, texture feedback, and failure/handoff boundaries before broadening renderer eligibility.
+5. **Evaluate optional image improvements separately:** True geometry MSAA, actual race-texture anisotropy, bounded tessellation, and a sharp independently rendered FPS overlay. None is established as an integrated release feature by the perspective fix.
+
+## Code navigation and tooling
+
+- [x] **Ix trial:** Mapped the clean main checkout and used symbol context, callers, impact, and source queries without changing tracked code.
+- [ ] **Ix coverage:** Determine how to index or otherwise account for C `.inc` implementation files and generated code. The renderer integration include was absent from the graph, and a scope query resolved to a declaration. Treat graph impact ratings as incomplete until these gaps are checked.
 
 ## Resume and dock transitions
 
 - [x] **HOME/sleep:** The owner confirmed the combined active-clock build recovered. The subsequent OLED hot-dock test kept GLES active, rebuilt at 1080p, and returned to about 60 submissions/sec.
-- [ ] **Broader lifecycle coverage:** Retest hot undocking, repeated mode changes, HOME and sleep separately, and applet fallback. Measure the short hot-dock hitch and audio overruns. See [release evidence](PLAN.MD#v024-release-evidence).
+- [x] **Current-build lifecycle testing:** The owner confirmed completing HOME/return, sleep/wake, dock/undock, and repeated transition testing under GPU ownership.
+- [ ] **Lifecycle diagnostics and applet fallback:** Measure transition hitches and audio overruns separately; applet fallback remains unverified. See [earlier release evidence](PLAN.MD#v024-release-evidence).
 - [ ] **Next graphics work:** Evaluate automatic software scaling across up to three cores separately. The standalone OLED graphics probe confirmed 16× anisotropy and exact 2×/4× MSAA; neither is integrated into the race renderer. Tessellation remains a prototype, not a release setting.
 
 ## Graphics
@@ -26,7 +49,7 @@ Status after `v0.2.5`. Checked items are shipped or verified as described. Unche
 - [x] **Return-to-menu loading:** Shipped the original loading disc with a three-turn hold. The docked run completed all 192 target fields.
 - [ ] **Isolate preload gains on hardware:** Compare GPU x4 with and without preloading, keeping track, cars, and settings fixed. The combined test reached `INTRO.STR` exhaustion in about 55.1 s but still logged a roughly 166 ms gap around race start. Docked x3 remains a reference (59.7 race submissions/sec, 55.1 s intro, 3.27 s return-to-menu hold). The GPU x4 return-to-menu hold took about 4.46 s in the tested run.
 - [x] **Handheld multi-race smoke test:** The Nov 21 run used the pre-release test NRO reporting `0.2.2`. It completed four consecutive races across four tracks at 59.6 display submissions/sec overall, with zero failed submissions. The extended track pass drew extra geometry on all four tracks, race preloading cached 13/13 files each time, and the run saved, completed the 192-field return-to-menu hold, and exited cleanly.
-- [ ] **Finish hardware coverage:** Smoke-test the exact `v0.2.3` NRO in handheld mode, explicitly verify intro skip, and test applet memory/display fallback. Keep the diagnostics for output dimensions, backend, cache bytes and hits, and loading timings.
+- [ ] **Finish hardware coverage:** Smoke-test the exact default-on `v0.2.5` NRO in handheld and docked modes, explicitly verify intro skip, and test applet memory/display fallback. Older multi-race tests do not establish coverage of the new renderer. Keep the diagnostics for output dimensions, backend, cache bytes and hits, and loading timings.
 
 ## Parallel work
 

@@ -58,6 +58,8 @@ Copy the [settings template](switch/settings.yaml) from the source ZIP, or downl
 | `FPS_OVERLAY` | `false` (default) or `true`. Shows display submissions per second, not unique game frames. |
 | `LOG` | `false` disables log files. Otherwise choose `FATAL`, `ERROR`, `WARN`, `INFO`, `DEBUG`, or `TRACE`, from least to most detail. The template uses `DEBUG`; the built-in default is `INFO`. |
 
+All four car-detail/scenery-distance combinations retain the eligible solo GPU path and track perspective correction. `NEAREST`, `BILINEAR`, scaling and display worker do not gate it. Cars and unverified track packets remain affine; this does not promise correction on every polygon. The compatibility test build still needs Switch hardware comparison across the four combinations; see the [test matrix and producer audit](switch/extended-geometry-test.md). Anisotropic filtering, MSAA and tessellation are not released settings.
+
 When updating, replace only the NRO and keep your existing `settings.yaml`, `DATA/`, and `SAVE/`. Missing settings use their defaults, so you can add new options without replacing the file.
 
 ## More information

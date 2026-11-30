@@ -11,6 +11,7 @@ typedef struct {
     unsigned peak_batch_jobs, peak_tiles;
     uint64_t store_reads, store_bytes, store_submit_ns, store_wait_ns, store_restore_ns;
     uint64_t scanouts, scanout_submit_ns, boundary_bytes;
+    uint64_t capture_ns, restore_ns, schedule_ns, upload_ns, compute_ns;
 } RaceGpuMesaCounters;
 Gpu *race_gpu_mesa_open_current(void);
 Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective);

@@ -24,7 +24,12 @@ typedef struct {
     unsigned upscale;
     FramebufferFilter display_filter;
     bool display_worker, car_lod_extended, track_distance_extended;
+    /* Allowlisted request codes only: never retain arbitrary configuration text. */
+    unsigned unsupported_requests[3];
 } DiagnosticSettings;
+
+bool diagnostics_setting_line(const DiagnosticSettings *configuration, unsigned index,
+                              char *line, size_t capacity);
 
 bool diagnostics_parse_settings(FILE *settings, DiagnosticSettings *configuration);
 

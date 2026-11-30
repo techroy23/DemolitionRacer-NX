@@ -1,4 +1,7 @@
 #include "draft_signatures.h"
+#if defined(AP_SWITCH)
+#include "race_perf.h"
+#endif
 #include "psx_gpu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -622,6 +625,10 @@ uint32 sub_80013A9C(void)
             race_call0(0x800B77CCu);
             race_call0(0x8009564Cu);
         }
+#if defined(AP_SWITCH)
+        uint64 profile_phase=xport_timer_get();
+        switch_race_perf_add(RACE_CPU_PHYSICS,profile_phase-profile_scene_start);
+#endif
         value = R32(0x80064A54u);
         if (value)
         {
@@ -655,24 +662,51 @@ uint32 sub_80013A9C(void)
         race_call0(0x800B053Cu);
         race_call0(0x800B13A8u);
         race_call1(0x800B3638u, 0x80066D14u + R32(0x800651D8u) * 952u);
+#if defined(AP_SWITCH)
+        uint64 profile_stream=xport_timer_get();
+        switch_race_perf_add(RACE_CPU_SCENE_MISC,profile_stream-profile_phase);
+#endif
         if (R32(0x800593A0u))
             race_call0(0x800B9518u);
         else
         {
             race_call3(0x800B8DB8u, 0u, (uint32)(sint32)(sint16)R16(0x80066D6Eu), (uint32)(sint32)(sint16)R16(0x80066D70u));
+#if defined(AP_SWITCH)
+            switch_race_perf_add(RACE_CPU_STREAM,xport_timer_get()-profile_stream);
+            profile_phase=xport_timer_get();
+#endif
             race_call1(0x800B9374u, 0u);
+#if defined(AP_SWITCH)
+            switch_race_perf_add(RACE_CPU_TRACK,xport_timer_get()-profile_phase);
+#endif
         }
+#if defined(AP_SWITCH)
+        profile_phase=xport_timer_get();
+#endif
         race_dispatch_slot(4u);
         race_dispatch_slot(8u);
         race_call0(0x80017E68u);
+#if defined(AP_SWITCH)
+        const uint64 profile_cars=xport_timer_get();
+#endif
         race_call0(0x80017C9Cu);
+#if defined(AP_SWITCH)
+        switch_race_perf_add(RACE_CPU_CARS,xport_timer_get()-profile_cars);
+#endif
         race_call0(0x80017D80u);
         race_call0(0x800AA78Cu);
         race_call0(0x800AA544u);
         race_call1(0x8008F784u, 0u);
         race_call0(0x800A9A68u);
+#if defined(AP_SWITCH)
+        switch_race_perf_add(RACE_CPU_SCENE_TAIL,xport_timer_get()-profile_phase);
+        profile_phase=xport_timer_get();
+#endif
         race_call0(0x800BC0B4u);
         race_call0(0x800BB558u);
+#if defined(AP_SWITCH)
+        switch_race_perf_add(RACE_CPU_EFFECTS,xport_timer_get()-profile_phase);
+#endif
         race_call0(0x80042784u);
         race_call1(0x8003D9ACu, 0u);
         race_call0(0x800B3810u);
@@ -689,9 +723,15 @@ uint32 sub_80013A9C(void)
         switch_record_race_profile(profile_scene_start - profile_start, profile_wait_start - profile_scene_start,
                                    xport_timer_get() - profile_wait_start);
 #endif
+#if defined(AP_SWITCH)
+        uint64 profile_submit=xport_timer_get();
+#endif
         sub_800200E0();
         sub_80039934();
         sub_80039A10();
+#if defined(AP_SWITCH)
+        switch_race_perf_add(RACE_CPU_FINAL_SUBMIT,xport_timer_get()-profile_submit);
+#endif
         R32(0x80064A30u) += 1u;
         race_call0(0x8001372Cu);
         if (R32(0x80064B5Cu) || R32(0x80065110u) == 1u)

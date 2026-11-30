@@ -231,16 +231,18 @@ void game_800B9374(uint32 port)
             sub_8004171C(buffer + r_u32(buffer + 724u + j * 4u), 16384);
     }
 #if defined(AP_SWITCH)
+    /* The extra pass emits into a separate allocation but the same OT. Keep
+     * collection open until both producers have finished linking packets. */
+    if (forward)
+        track_draw_far(forward);
+    else if (port == 0u && switch_extra_track_section())
+        switch_record_track_extension(0u, 0u);
     if (switch_race_perspective_collecting()) {
         const uint32 ordering_table=r_u32(r_u32(0x80065118u)+112u);
         const uint32 ordering_entries=r_u32(0x800654f0u);
         // Same root calculation as the main race submission in sub_80039A10.
         switch_race_perspective_seal(ordering_table+ordering_entries*4u-4u);
     }
-    if (forward)
-        track_draw_far(forward);
-    else if (port == 0u && switch_extra_track_section())
-        switch_record_track_extension(0u, 0u);
 #endif
     for (axis = 0; axis < 3; ++axis)
         w_u32(0x80081BB8u + axis * 4u, (uint32)translation[axis]);
@@ -373,6 +375,7 @@ static void track_draw_far(uint32 buffer)
             packets = track_extra_packets(table != r_u32(0x80081AA8u), PACKET_BYTES);
             if (!packets)
                 break;
+            switch_race_perspective_add_arena(packets, PACKET_BYTES);
         }
         const uint32 packet_start = packets + used * FACE_BYTES;
         w_u32(0x80065570u, packet_start);

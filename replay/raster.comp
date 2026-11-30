@@ -7,10 +7,17 @@ layout(std430,binding=2) readonly buffer InputWords { uint words[]; };
 #ifdef PRESENT_PERSPECTIVE
 layout(std430,binding=3) buffer DisplayOverrides { uint displayOverrides[]; };
 precision highp float;
+// Per-invocation final display values. Each lane owns both halves of one
+// packed authoritative word; display is write-only throughout a tile batch.
+uvec2 tileDisplay;
+uint tileDisplayDirty=0u;
 #endif
 uniform highp int batchConfiguration; // x: ordered tile mode
 uint commandOffset;
-#define JOB(field) commandWords[commandOffset+(field)]
+// One reusable command slot, not a full 32-job cache: only 256 extra bytes
+// of shared memory. Serial transfers continue to read their bound SSBO range.
+shared uint tileCommand[64];
+#define JOB(field) (batchConfiguration!=0 ? tileCommand[(field)] : commandWords[commandOffset+(field)])
 shared uint rowCache[1024];
 const uint OP=0u,LX=1u,LY=2u,HX=3u,HY=4u,FLAGS=5u,TP=6u,CL=7u,WIN=8u,SRC=9u,X0=10u,Y0=11u,COLOR=12u,WIDTH=13u;
 uint wordAt(uint x,uint y){uint w=vram[y*512u+x/2u]; return (w>>((x&1u)*16u))&65535u;}
@@ -58,10 +65,18 @@ uint perspectiveTexel(uint x,uint y){
     return sampleVram(uv.x,uv.y);
 }
 #endif
+void writeDisplay(uint x,uint y,uint value){
+#ifdef PRESENT_PERSPECTIVE
+    if(batchConfiguration!=0){
+        tileDisplay[x&1u]=value;
+        tileDisplayDirty|=1u<<(x&1u);
+    }else displayOverrides[y*1024u+x]=value;
+#endif
+}
 // Override only committed pixels, including same-valued stock writes.
 uint stockWrite(uint x,uint y,uint value){
 #ifdef PRESENT_PERSPECTIVE
-    displayOverrides[y*1024u+x]=0u;
+    writeDisplay(x,y,0u);
 #endif
     return value;
 }
@@ -115,7 +130,7 @@ uint pixel(uint x,uint y,uint back,int left,int right){
         result|=uint(clamp(a,0,31))<<(c*5u);
     }
 #ifdef PRESENT_PERSPECTIVE
-    displayOverrides[y*1024u+x]=correctedTexel!=0u ? correctedColor|65536u : 0u;
+    writeDisplay(x,y,correctedTexel!=0u ? correctedColor|65536u : 0u);
 #endif
     return result;
 }
@@ -145,15 +160,32 @@ void runOrderedTile(){
     while(mask!=0u){
         commandOffset=uint(findLSB(mask))*64u;
         mask&=mask-1u;
+        // All lanes have the same job mask/offset. Fetch each job word once
+        // per workgroup instead of repeatedly in each pixel's shading path.
+        tileCommand[lane]=commandWords[commandOffset+lane];
+        tileCommand[lane+32u]=commandWords[commandOffset+lane+32u];
+        memoryBarrierShared();
+        barrier();
         int l=int(JOB(LX)), r=int(JOB(HX));
-        if(y<JOB(LY) || y>=JOB(HY) || int(x)>=r || int(x+1u)<l)continue;
-        clipTriangleRow(y,l,r);
-        if(l>=r || int(x)>=r || int(x+1u)<l)continue;
-        if(!touched)value=vram[index];
-        value=rasterizedWord(x,y,l,r,value);
-        touched=true;
+        if(y>=JOB(LY) && y<JOB(HY) && int(x)<r && int(x+1u)>=l){
+            clipTriangleRow(y,l,r);
+            if(l<r && int(x)<r && int(x+1u)>=l){
+                if(!touched)value=vram[index];
+                value=rasterizedWord(x,y,l,r,value);
+                touched=true;
+            }
+        }
+        // No lane may overwrite the slot while a different lane still shades.
+        memoryBarrierShared();
+        barrier();
     }
     if(touched)vram[index]=value;
+#ifdef PRESENT_PERSPECTIVE
+    // Dirty is per halfword: discard/mask/coverage misses preserve old overrides.
+    // A committed equal-valued stock write still sets dirty and clears override.
+    if((tileDisplayDirty&1u)!=0u)displayOverrides[y*1024u+x]=tileDisplay.x;
+    if((tileDisplayDirty&2u)!=0u)displayOverrides[y*1024u+x+1u]=tileDisplay.y;
+#endif
 }
 void main(){
     if(batchConfiguration!=0){runOrderedTile();return;}

@@ -243,13 +243,19 @@ static bool blit_with_display_worker(DisplayJob job, uint32_t *visible_colors)
     return true;
 }
 
+static uint64 race_id;
+static unsigned race_level, race_circuit;
+static void reset_race_profile(void);
+
 void switch_set_race_display_active(bool active)
 {
     if (race_display_active == active)
         return;
     race_display_active = active;
+    reset_race_profile();
     if (active)
     {
+        ++race_id;
         race_display_start = xport_timer_get();
         race_display_start_frames = presented_frames;
         race_display_start_failures = failed_frames;
@@ -338,16 +344,17 @@ static void start_diagnostics(void)
     }
     if (!diagnostic_log)
         fprintf(stderr, "Could not open %s (errno=%d)\n", diagnostic_path, errno);
-    switch_log(DIAGNOSTICS_INFO, "Demolition Racer Switch " DRACER_VERSION " starting; LOG=%s FPS_OVERLAY=%s UPSCALE=%u (0=FIT) applet=%d docked=%d",
-               diagnostics_level_name(diagnostic_threshold), game_settings.fps_overlay ? "true" : "false",
-               game_settings.upscale, (int)appletGetAppletType(), appletGetOperationMode() == AppletOperationMode_Console);
+    switch_log(DIAGNOSTICS_INFO, "Demolition Racer Switch " DRACER_VERSION " starting; applet=%d docked=%d",
+               (int)appletGetAppletType(), appletGetOperationMode() == AppletOperationMode_Console);
     if (!valid)
-        switch_log(DIAGNOSTICS_ERROR, "Invalid settings.yaml; using LOG=INFO FPS_OVERLAY=false UPSCALE=FIT DISPLAY_FILTER=NEAREST");
+        switch_log(DIAGNOSTICS_ERROR, "Invalid settings.yaml; using supported defaults");
     else if (settings_error && settings_error != ENOENT)
         switch_log(DIAGNOSTICS_ERROR, "Could not read settings.yaml (errno=%d); using INFO", settings_error);
-    switch_log(DIAGNOSTICS_INFO, "Graphics experiment: DISPLAY_FILTER=%s DISPLAY_WORKER=%s CAR_LOD=%s TRACK_DISTANCE=%s; scope=race",
-               display_filter_name(game_settings.display_filter), game_settings.display_worker ? "true" : "false",
-               game_settings.car_lod_extended ? "EXTENDED" : "STOCK", game_settings.track_distance_extended ? "EXTENDED" : "STOCK");
+    for (unsigned index=0;index<10;++index) {
+        char setting_line[192];
+        if (diagnostics_setting_line(&game_settings,index,setting_line,sizeof setting_line))
+            switch_log(DIAGNOSTICS_INFO, "%s", setting_line);
+    }
     switch_log(DIAGNOSTICS_INFO, "Live race GPU: automatic for eligible solo races (presentation perspective)");
 }
 
@@ -414,6 +421,10 @@ void switch_start_race_preload(unsigned level, unsigned circuit, unsigned sky)
 {
     if (level < 1 || level > 29 || circuit < 1 || circuit > 29)
         return;
+    race_level=level;
+    race_circuit=circuit;
+    switch_log(DIAGNOSTICS_DEBUG,"Race map: next-race-id=%llu level=%u circuit=%u sky=%u",
+               (unsigned long long)(race_id+1),level,circuit,sky);
     char stream_path[48], level_path[48], circuit_path[48], sky_path[48], left_path[48], right_path[48];
     snprintf(stream_path, sizeof(stream_path), "DATA/LEVEL%u/STREAM.VRM", level);
     snprintf(level_path, sizeof(level_path), "DATA/LEVEL%u/LEVEL.DAT", level);
@@ -452,12 +463,24 @@ void switch_log_movie_source_end(const char *path, uint32 frame_number)
     switch_log(DIAGNOSTICS_INFO, "STR source exhausted: %s at frame %u", path, (unsigned)frame_number);
 }
 
+#include "race_perf.h"
+/* reset_race_profile is called only after any GPU handoff at race exit. */
+/* Per-race iteration window; reset on display scope transitions. */
+static uint64 update_total, scene_total, wait_total, peak, window_start, window_submitted;
+static unsigned frames;
+static void reset_race_profile(void)
+{
+    switch_race_perf_reset();
+    update_total=scene_total=wait_total=peak=window_start=0;
+    window_submitted=presented_frames;
+    frames=0;
+    collision_response_count=0;
+    collision_response_total=collision_response_peak=0;
+}
 void switch_record_race_profile(uint64 update_us, uint64 scene_us, uint64 wait_us)
 {
     if (diagnostic_threshold < DIAGNOSTICS_DEBUG || !diagnostic_log)
         return;
-    static uint64 update_total, scene_total, wait_total, peak, window_start;
-    static unsigned frames;
     uint64 now = xport_timer_get();
     if (!frames)
         window_start = now - (update_us + scene_us + wait_us);
@@ -470,15 +493,18 @@ void switch_record_race_profile(uint64 update_us, uint64 scene_us, uint64 wait_u
     ++frames;
     if (now - window_start >= 2000000)
     {
-        switch_log(DIAGNOSTICS_DEBUG, "Race profile iterations=%u window-us=%llu update-avg-us=%llu scene-avg-us=%llu pacing-avg-us=%llu measured-peak-us=%llu",
-                   frames, (unsigned long long)(now - window_start), (unsigned long long)(update_total / frames),
+        switch_log(DIAGNOSTICS_DEBUG, "Race profile race-id=%llu level=%u circuit=%u iterations=%u submitted=%llu window-us=%llu update-avg-us=%llu scene-avg-us=%llu pacing-avg-us=%llu measured-peak-us=%llu",
+                   (unsigned long long)race_id,race_level,race_circuit,frames,
+                   (unsigned long long)(presented_frames-window_submitted), (unsigned long long)(now - window_start), (unsigned long long)(update_total / frames),
                    (unsigned long long)(scene_total / frames), (unsigned long long)(wait_total / frames), (unsigned long long)peak);
         switch_log(DIAGNOSTICS_DEBUG, "Collision profile contacts=%u response-total-us=%llu response-max-us=%llu",
                    collision_response_count, (unsigned long long)collision_response_total,
                    (unsigned long long)collision_response_peak);
+        switch_race_perf_report();
         collision_response_count = 0;
         collision_response_total = collision_response_peak = 0;
         frames = 0;
+        window_submitted=presented_frames;
         update_total = scene_total = wait_total = peak = 0;
     }
 }
@@ -871,13 +897,18 @@ static void record_submission_fps(uint64 submitted_us)
 
 bool switch_live_race_gpu_permitted(void)
 {
-    return video_initialized && gpu_active && !headless && race_display_active &&
-           !game_settings.car_lod_extended && !game_settings.track_distance_extended;
+    /* Geometry settings change stock producers, not GPU ownership eligibility. */
+    return video_initialized && gpu_active && !headless && race_display_active;
 }
 
 bool switch_live_race_perspective_permitted(void)
 {
     return switch_live_race_gpu_permitted();
+}
+
+void switch_live_race_gpu_debug(const char *message)
+{
+    switch_log(DIAGNOSTICS_DEBUG, "%s", message);
 }
 
 void switch_live_race_gpu_log(const char *message)
@@ -888,9 +919,16 @@ void switch_live_race_gpu_log(const char *message)
 void switch_live_race_gpu_entry_log(bool eligible, uint32 racers, uint32 split_screen,
                                     uint32 demo_mode, uint32 replay_mode)
 {
-    switch_log(DIAGNOSTICS_INFO, "Live race GPU: scope=%s racers=%u split-screen=%u demo=%u replay=%u platform=%s",
+    const char *reason = !eligible ? "mode-ineligible" : headless ? "headless" :
+        !video_initialized ? "video-uninitialized" : !gpu_active ? "presenter-unavailable" :
+        !race_display_active ? "race-display-inactive" : "ready";
+    switch_log(DIAGNOSTICS_INFO, "Live race GPU: scope=%s racers=%u split-screen=%u demo=%u replay=%u platform=%s reason=%s car-lod=%s track-distance=%s filter=%s worker=%u upscale=%u",
                eligible ? "eligible" : "ineligible", (unsigned)racers, (unsigned)split_screen,
-               (unsigned)demo_mode, (unsigned)replay_mode, switch_live_race_gpu_permitted() ? "ready" : "not-ready");
+               (unsigned)demo_mode, (unsigned)replay_mode, switch_live_race_gpu_permitted() ? "ready" : "not-ready", reason,
+               game_settings.car_lod_extended ? "EXTENDED" : "STOCK",
+               game_settings.track_distance_extended ? "EXTENDED" : "STOCK",
+               game_settings.display_filter == FRAMEBUFFER_FILTER_BILINEAR ? "BILINEAR" : "NEAREST",
+               (unsigned)game_settings.display_worker, game_settings.upscale);
 }
 
 DockedPresenterResult switch_present_race_texture(const DockedPresenterBorrowedTexture *texture,

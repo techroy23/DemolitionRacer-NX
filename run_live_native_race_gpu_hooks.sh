@@ -20,6 +20,10 @@ gcc -std=gnu11 -fms-extensions -fwrapv -DTEST_REAL_SCENE_PRODUCER -DAP_SWITCH -D
     src/game_race_scene_packets.c src/game_race_scene_subdivide_ft.c src/game_race_scene_subdivide_gt.c src/game_race_scene_clip_ft.c src/game_race_scene_clip_gt.c \
     src/game_race_scene.c src/game_race_controls.c src/draft_agent2.c src/draft_agent3.c src/xport/src/psx.c \
     "$angle/libEGL.dll" "$angle/libGLESv2.dll" -o _build/test_perspective_producer.exe
+if [[ ${DRACER_PRODUCER_BENCH:-} != '' ]]; then
+    DRACER_ANGLE_BACKEND=${DRACER_ANGLE_BACKEND:-0x320D} ./_build/test_perspective_producer.exe --producer-bench
+    exit
+fi
 if [[ ${DRACER_NEAR_FIXTURE:-} != '' ]]; then
     DRACER_ANGLE_BACKEND=${DRACER_ANGLE_BACKEND:-0x320D} ./_build/test_perspective_producer.exe --near "$DRACER_NEAR_FIXTURE"
     exit
@@ -32,6 +36,8 @@ for backend in 0x320D 0x3450; do
     echo "Generated native hook fixture: ANGLE $backend"
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --hazards
+    DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --sidecar
+    DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --perf-windows
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --texture-parity modulated
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --texture-parity raw
     for mode in 0 1 2 3 4 5 6; do
@@ -40,8 +46,11 @@ for backend in 0x320D 0x3450; do
     for diagonal in 0 1; do
         DRACER_ANGLE_BACKEND=$backend ./_build/test_perspective_producer.exe --diagonal "$diagonal"
     done
-    for fixture in {0..39}; do
+    for fixture in {0..39} 40 41 47 60 61 67; do
         DRACER_ANGLE_BACKEND=$backend ./_build/test_perspective_producer.exe --quad "$fixture"
+    done
+    for fixture in 0 10 20 30; do
+        DRACER_ANGLE_BACKEND=$backend ./_build/test_perspective_producer.exe --car "$fixture"
     done
     for fixture in {0..23} 25 27 {28..31}; do
         DRACER_ANGLE_BACKEND=$backend ./_build/test_perspective_producer.exe --near "$fixture"
