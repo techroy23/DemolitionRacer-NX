@@ -47,4 +47,20 @@ bool diagnostics_vwrite(FILE *log, DiagnosticLevel threshold, DiagnosticLevel le
 bool diagnostics_write(FILE *log, DiagnosticLevel threshold, DiagnosticLevel level,
                        const char *format, ...) DIAGNOSTICS_FORMAT(4, 5);
 
+/* Single-owner, opt-in export scope. Never change FILE buffering after I/O. */
+#define DIAGNOSTICS_BATCH_CAPACITY 16384
+#include <stdint.h>
+typedef struct {
+    FILE *log;
+    size_t used;
+    char bytes[DIAGNOSTICS_BATCH_CAPACITY];
+} DiagnosticBatch;
+bool diagnostics_batch_begin(DiagnosticBatch *batch, FILE *log);
+bool diagnostics_batch_end(DiagnosticBatch *batch);
+void diagnostics_batch_cancel(DiagnosticBatch *batch);
+bool diagnostics_batch_vwrite(DiagnosticBatch *batch, FILE *log, DiagnosticLevel threshold,
+    DiagnosticLevel level, uint64_t timestamp_us, const char *format, va_list arguments) DIAGNOSTICS_FORMAT(6, 0);
+bool diagnostics_batch_write(DiagnosticBatch *batch, FILE *log, DiagnosticLevel threshold,
+    DiagnosticLevel level, uint64_t timestamp_us, const char *format, ...) DIAGNOSTICS_FORMAT(6, 7);
+
 #endif

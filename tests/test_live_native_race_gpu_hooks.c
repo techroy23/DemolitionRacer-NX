@@ -30,7 +30,15 @@ bool switch_live_race_gpu_permitted(void) { return permitted; }
 static bool diagnostics_enabled=true;
 bool switch_live_race_gpu_diagnostics(void) { return diagnostics_enabled; }
 static char perf_log[65536];
+/* Host-only sink: real generated exporters through the production stdio batch. */
+#include "diagnostics.c"
+static DiagnosticBatch hook_batch, hook_immediate_batch;
+static FILE *hook_batched, *hook_immediate;
 void switch_live_race_gpu_debug(const char *message) {
+    if (hook_batched) {
+        assert(diagnostics_batch_write(&hook_batch,hook_batched,DIAGNOSTICS_DEBUG,DIAGNOSTICS_DEBUG,900000000,"%s",message));
+        assert(diagnostics_batch_write(&hook_immediate_batch,hook_immediate,DIAGNOSTICS_DEBUG,DIAGNOSTICS_DEBUG,900000000,"%s",message));
+    }
     fprintf(stderr,"DEBUG %s\n",message);
     size_t used=strlen(perf_log);
     snprintf(perf_log+used,sizeof perf_log-used,"%s\n",message);

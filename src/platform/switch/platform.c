@@ -53,6 +53,7 @@ static uint64 track_time, track_peak;
 static uint64 track_extension_attempts, track_extension_hits, track_extension_objects, track_extension_bytes;
 static uint64 worker_frames, worker_wait_total, worker_wait_peak;
 static FILE *diagnostic_log;
+static DiagnosticBatch diagnostic_batch; /* only active during safe deferred export */
 static DiagnosticLevel diagnostic_threshold = DIAGNOSTICS_INFO;
 
 static DiagnosticSettings game_settings;
@@ -71,14 +72,15 @@ static void switch_log(DiagnosticLevel level, const char *format, ...)
 
     va_list arguments;
     va_start(arguments, format);
-    bool written = fprintf(diagnostic_log, "[%10llu ms] ", (unsigned long long)(xport_timer_get() / 1000)) >= 0 &&
-                   diagnostics_vwrite(diagnostic_log, diagnostic_threshold, level, format, arguments);
+    bool written = diagnostics_batch_vwrite(&diagnostic_batch, diagnostic_log, diagnostic_threshold,
+                   level, xport_timer_get(), format, arguments);
     va_end(arguments);
     if (level <= DIAGNOSTICS_ERROR)
         fsync(fileno(diagnostic_log));
     if (!written)
     {
         fprintf(stderr, "Could not write %s\n", diagnostic_path);
+        diagnostics_batch_cancel(&diagnostic_batch);
         fclose(diagnostic_log);
         diagnostic_log = NULL;
     }
@@ -252,6 +254,7 @@ static void reset_race_profile(void);
 static void begin_race_profile(void);
 static void capture_race_profile(bool tail);
 static void export_race_profile(void);
+static void export_deferred_race_diagnostics(void);
 
 void switch_set_race_display_active(bool active)
 {
@@ -305,10 +308,7 @@ void switch_set_race_display_active(bool active)
             switch_log(DIAGNOSTICS_INFO, "Race display worker: frames=%llu main-core=%u worker-core=%u wait-avg-us=%llu wait-max-us=%llu",
                        (unsigned long long)worker_frames, (unsigned)svcGetCurrentProcessorNumber(), (unsigned)display_worker_core,
                        (unsigned long long)(worker_frames ? worker_wait_total / worker_frames : 0), (unsigned long long)worker_wait_peak);
-        if (switch_race_perf_export_ready()) {
-            export_race_profile();
-            switch_race_perf_export();
-        }
+        export_deferred_race_diagnostics();
     }
 }
 
@@ -573,8 +573,34 @@ void switch_record_race_profile(uint64 update_us, uint64 scene_us, uint64 wait_u
     }
 }
 
+/* Always end before close, including the final drain error path. */
+static void finish_diagnostic_batch(void)
+{
+    if (!diagnostics_batch_end(&diagnostic_batch) && diagnostic_log) {
+        fprintf(stderr, "Could not write %s\n", diagnostic_path);
+        fclose(diagnostic_log);
+        diagnostic_log = NULL;
+    }
+}
+
+static void export_deferred_race_diagnostics(void)
+{
+    if (race_display_active || !diagnostic_log || diagnostic_threshold < DIAGNOSTICS_DEBUG ||
+        !switch_race_perf_export_ready() || !diagnostics_batch_begin(&diagnostic_batch, diagnostic_log))
+        return;
+    const uint64 begin = xport_timer_get();
+    export_race_profile();
+    switch_race_perf_export();
+    finish_diagnostic_batch();
+    /* Includes final drain; individual legacy timers exclude that shared drain.
+     * The marker's own immediate write remains outside the measured span. */
+    switch_log(DIAGNOSTICS_DEBUG, "Deferred diagnostic batch export-us=%llu capacity-bytes=%u (includes final flush; CPU elapsed)",
+        (unsigned long long)(xport_timer_get() - begin), DIAGNOSTICS_BATCH_CAPACITY);
+}
+
 static void close_diagnostics(void)
 {
+    finish_diagnostic_batch();
     if (diagnostic_log)
     {
         fclose(diagnostic_log);
@@ -1754,10 +1780,7 @@ int main(void)
     xport_shutdown();
     /* Unwind/exit-chord may have skipped the ordinary race handoff. Shutdown
      * captures the GPU-close tail before freeing it; export only afterwards. */
-    if (diagnostic_log && diagnostic_threshold >= DIAGNOSTICS_DEBUG) {
-        export_race_profile();
-        switch_race_perf_export();
-    }
+    export_deferred_race_diagnostics();
     if (exit_locked)
         appletUnlockExit();
     switch_log(exit_code == 0 ? DIAGNOSTICS_INFO : DIAGNOSTICS_ERROR,

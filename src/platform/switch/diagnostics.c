@@ -204,3 +204,80 @@ bool diagnostics_write(FILE *log, DiagnosticLevel threshold, DiagnosticLevel lev
     va_end(arguments);
     return written;
 }
+
+bool diagnostics_batch_begin(DiagnosticBatch *batch, FILE *log)
+{
+    if (!batch || !log || batch->log) return false; /* nesting refused */
+    batch->log = log;
+    batch->used = 0;
+    return true;
+}
+
+void diagnostics_batch_cancel(DiagnosticBatch *batch)
+{
+    if (batch) { batch->log = NULL; batch->used = 0; }
+}
+
+static bool diagnostics_batch_flush(DiagnosticBatch *batch)
+{
+    if (!batch->used) return true;
+    const size_t used = batch->used;
+    batch->used = 0; /* no retries/duplicate prefix after partial writes */
+    if (fwrite(batch->bytes, 1, used, batch->log) == used && fflush(batch->log) == 0)
+        return true;
+    diagnostics_batch_cancel(batch);
+    return false;
+}
+
+bool diagnostics_batch_end(DiagnosticBatch *batch)
+{
+    if (!batch) return false;
+    const bool ok = !batch->log || diagnostics_batch_flush(batch);
+    diagnostics_batch_cancel(batch);
+    return ok;
+}
+
+bool diagnostics_batch_vwrite(DiagnosticBatch *batch, FILE *log, DiagnosticLevel threshold,
+    DiagnosticLevel level, uint64_t timestamp_us, const char *format, va_list arguments)
+{
+    if (level > threshold || threshold == DIAGNOSTICS_OFF) return true;
+    if (!log || !batch || (batch->log && batch->log != log)) return false;
+    if (batch->log && level > DIAGNOSTICS_ERROR) {
+        /* At most two bounded formatting attempts; oversized lines stream through
+         * the original writer after draining, never truncate or allocate text. */
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            const size_t available = sizeof batch->bytes - batch->used;
+            char *out = batch->bytes + batch->used;
+            int prefix = snprintf(out, available, "[%10llu ms] [%s] ",
+                (unsigned long long)(timestamp_us / 1000), diagnostics_level_name(level));
+            if (prefix < 0) { diagnostics_batch_cancel(batch); return false; }
+            if ((size_t)prefix < available) {
+                va_list copy;
+                va_copy(copy, arguments);
+                const int n = vsnprintf(out + prefix, available - (size_t)prefix, format, copy);
+                va_end(copy);
+                if (n < 0) { diagnostics_batch_cancel(batch); return false; }
+                if ((size_t)n < available - (size_t)prefix) {
+                    batch->used += (size_t)prefix + (size_t)n;
+                    batch->bytes[batch->used++] = '\n';
+                    return true;
+                }
+            }
+            if (!diagnostics_batch_flush(batch)) return false;
+        }
+    }
+    /* Errors/fatals are still immediate and ordered before the caller's fsync. */
+    if (batch->log && !diagnostics_batch_flush(batch)) return false;
+    return fprintf(log, "[%10llu ms] ", (unsigned long long)(timestamp_us / 1000)) >= 0 &&
+        diagnostics_vwrite(log, threshold, level, format, arguments);
+}
+
+bool diagnostics_batch_write(DiagnosticBatch *batch, FILE *log, DiagnosticLevel threshold,
+    DiagnosticLevel level, uint64_t timestamp_us, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    const bool ok = diagnostics_batch_vwrite(batch, log, threshold, level, timestamp_us, format, arguments);
+    va_end(arguments);
+    return ok;
+}

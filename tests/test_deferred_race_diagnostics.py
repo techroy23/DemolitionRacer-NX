@@ -13,6 +13,7 @@ class DeferredRaceDiagnosticsTest(unittest.TestCase):
         platform = (ROOT / 'src/platform/switch/platform.c').read_text()
         logger = 'static void switch_log(DiagnosticLevel level, const char *format, ...)\n' + platform.split('static void switch_log(DiagnosticLevel level, const char *format, ...)\n', 1)[1].split('\n}', 1)[0] + '\n}'
         profile = platform.split('/* Per-race iteration window; reset on display scope transitions. */', 1)[1].split('static void close_diagnostics', 1)[0]
+        profile += '\nstatic void close_diagnostics(void)\n' + platform.split('static void close_diagnostics(void)\n',1)[1].split('\n}',1)[0] + '\n}\n'
         fixture = r'''
 #include <assert.h>
 #include <stdarg.h>
@@ -29,11 +30,16 @@ class DeferredRaceDiagnosticsTest(unittest.TestCase):
 typedef uint64_t uint64;
 static DiagnosticLevel diagnostic_threshold=DIAGNOSTICS_DEBUG;
 static FILE *diagnostic_log;
+static DiagnosticBatch diagnostic_batch;
 static char diagnostic_path[160]="host-profile";
 static uint64 fake_time,presented_frames,race_id=1;
 static unsigned race_level=1,race_circuit=1,collision_response_count;
 static uint64 collision_response_total,collision_response_peak;
-static unsigned perf_resets,perf_reports,perf_begins;
+static unsigned perf_resets,perf_reports,perf_begins,perf_exports;
+static bool race_display_active,export_ready=true;
+bool switch_race_perf_export_ready(void) { return export_ready; }
+static void switch_log(DiagnosticLevel level,const char *format,...);
+void switch_race_perf_export(void) { ++perf_exports; switch_log(DIAGNOSTICS_DEBUG,"backend fixture"); }
 static uint64 xport_timer_get(void) { return fake_time; }
 void switch_race_perf_reset(void) { ++perf_resets; }
 void switch_race_perf_report(void) { ++perf_reports; }
@@ -83,7 +89,11 @@ int main(void) {
     assert(profile_count==1 && !profile_dropped && !profile_tail);
     assert(profile_samples[0].frames==1 && profile_samples[0].submitted==120);
     capture_race_profile(true); fake_time+=10000000;
-    export_race_profile(); read_output(text,sizeof text);
+    assert(diagnostics_batch_begin(&diagnostic_batch,diagnostic_log));
+    export_race_profile();
+    assert(diagnostic_batch.used>0 && ftell(diagnostic_log)==0);
+    assert(diagnostics_batch_end(&diagnostic_batch));
+    read_output(text,sizeof text);
     assert(strstr(text,"race-id=2 level=3 circuit=2"));
     assert(!strstr(text,"race-id=1"));
     assert(strstr(text,"records=1 tail=1 dropped=0"));
@@ -100,7 +110,39 @@ int main(void) {
     window(); capture_race_profile(true); export_race_profile();
     assert(!diagnostic_log && !profile_count && !profile_tail);
     remove("read-only-fixture");
-    assert(perf_resets==3 && perf_begins==3);
+    /* Export orchestration refuses active ownership/display and nested scopes. */
+    diagnostic_log=tmpfile(); assert(diagnostic_log);
+    begin_race_profile(); reset_race_profile(); window(); capture_race_profile(true);
+    race_display_active=true; export_deferred_race_diagnostics();
+    assert(profile_count==1 && !diagnostic_batch.log && !perf_exports && !ftell(diagnostic_log));
+    race_display_active=false; export_ready=false; export_deferred_race_diagnostics();
+    assert(profile_count==1 && !diagnostic_batch.log && !perf_exports);
+    export_ready=true;
+    assert(diagnostics_batch_begin(&diagnostic_batch,diagnostic_log));
+    switch_log(DIAGNOSTICS_DEBUG,"outer"); size_t pending=diagnostic_batch.used;
+    export_deferred_race_diagnostics();
+    assert(profile_count==1 && !perf_exports && diagnostic_batch.used==pending);
+    assert(diagnostics_batch_end(&diagnostic_batch));
+    export_deferred_race_diagnostics();
+    assert(!profile_count && !profile_tail && !diagnostic_batch.log && perf_exports==1);
+    read_output(text,sizeof text); assert(strstr(text,"Deferred diagnostic batch export-us="));
+    fclose(diagnostic_log);
+    /* Shutdown drains before close, including refusal-deferred final export. */
+    diagnostic_log=fopen("shutdown-output","w"); assert(diagnostic_log);
+    assert(diagnostics_batch_begin(&diagnostic_batch,diagnostic_log));
+    switch_log(DIAGNOSTICS_DEBUG,"shutdown pending");
+    close_diagnostics(); assert(!diagnostic_log && !diagnostic_batch.log && !diagnostic_batch.used);
+    FILE *check=fopen("shutdown-output","r"); assert(check);
+    size_t read=fread(text,1,sizeof text-1,check); text[read]=0; fclose(check);
+    assert(strstr(text,"shutdown pending")); remove("shutdown-output");
+    seed=fopen("final-failure","w"); assert(seed); fclose(seed);
+    diagnostic_log=fopen("final-failure","r"); assert(diagnostic_log);
+    export_deferred_race_diagnostics(); /* header fits; failure occurs at final drain */
+    assert(!diagnostic_log && !diagnostic_batch.log && !diagnostic_batch.used);
+    close_diagnostics(); remove("final-failure");
+    diagnostic_log=NULL; diagnostic_threshold=DIAGNOSTICS_OFF;
+    export_deferred_race_diagnostics(); assert(perf_exports==2 && !diagnostic_batch.log);
+    assert(perf_resets==4 && perf_begins==4);
     puts("Deferred production logger: zero gameplay I/O, 2 races/tails, 256+tail bound, explicit drops, stats/reset, original timestamps, LOG false, write failure passed");
     return 0;
 }

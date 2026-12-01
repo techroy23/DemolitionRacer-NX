@@ -9,7 +9,7 @@ class RaceProfileLifecycleTest(unittest.TestCase):
     def test_actual_profile_window_discards_menu_time_and_counts_display_separately(self):
         platform=(ROOT/'src/platform/switch/platform.c').read_text()
         self.assertIn('reset_race_profile();',platform.split('void switch_set_race_display_active',1)[1].split('static void start_diagnostics',1)[0])
-        code=platform.split('/* Per-race iteration window; reset on display scope transitions. */',1)[1].split('static void close_diagnostics',1)[0]
+        code=platform.split('/* Per-race iteration window; reset on display scope transitions. */',1)[1].split('static void close_diagnostics',1)[0].split('/* Always end before close,',1)[0]
         if 'static void export_race_profile(' not in code:
             code += '\nstatic void export_race_profile(void) {}\n'
         fixture=r'''

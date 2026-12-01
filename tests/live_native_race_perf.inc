@@ -39,7 +39,15 @@ static void verify_perf_windows(void) {
     switch_live_race_gpu_shutdown();
     assert(!strstr(perf_log,"Race perspective arity="));
     perf_log[0]=0;
+    hook_batched=tmpfile(); hook_immediate=tmpfile(); assert(hook_batched && hook_immediate);
+    assert(diagnostics_batch_begin(&hook_batch,hook_batched));
     switch_race_perf_export();
+    assert(diagnostics_batch_end(&hook_batch));
+    rewind(hook_batched); rewind(hook_immediate);
+    int batched_byte, immediate_byte;
+    do { batched_byte=fgetc(hook_batched); immediate_byte=fgetc(hook_immediate); assert(batched_byte==immediate_byte); } while(batched_byte!=EOF);
+    fclose(hook_batched); fclose(hook_immediate); hook_batched=hook_immediate=NULL;
+    puts("Actual generated GPU export: full immediate/batched byte parity passed");
     assert(strstr(perf_log,"scope-id=1 owner=gpu stock-latched=0 reason=none"));
     assert(strstr(perf_log,"upload=1"));
     assert(strstr(perf_log,"reads=1 bytes=512 footprint=0,8..16,24"));

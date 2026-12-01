@@ -37,6 +37,7 @@ static int appletGetAppletType(void) {return 0;}
 static int appletGetOperationMode(void) {return 0;}
 static u64 xport_timer_get(void) {return 123456;}
 static FILE *diagnostic_log;
+static DiagnosticBatch diagnostic_batch;
 static DiagnosticLevel diagnostic_threshold;
 static DiagnosticSettings game_settings;
 static char diagnostic_path[160];
