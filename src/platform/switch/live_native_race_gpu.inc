@@ -11,6 +11,7 @@ extern void switch_live_race_gpu_debug(const char *);
 extern bool switch_live_race_gpu_diagnostics(void);
 extern _Noreturn void switch_abort_game(const char *);
 extern DockedPresenterResult switch_present_race_texture(const DockedPresenterBorrowedTexture *, int32_t, int32_t, FramebufferSource);
+#include "race_correlation.inc"
 
 static Gpu *live_race_gpu;
 static uint64_t live_race_generation;
@@ -90,6 +91,7 @@ void switch_race_perf_reset(void) {
 }
 void switch_race_perf_add(RaceCpuPhase phase,uint64_t us) {
     race_cpu_profile_add(&race_cpu_profile,phase,us);
+
     if (phase==RACE_CPU_FINAL_SUBMIT) switch_race_startup_mark(RACE_START_FINAL_END);
 }
 /* Fixed RAM snapshots, never strings or GPU resources. First 256 windows plus
@@ -195,7 +197,7 @@ static void format_race_perf(const RacePerfSample *sample) {
 }
 bool switch_race_perf_export_ready(void) { return live_race_gpu==NULL; }
 void switch_race_perf_export(void) {
-    if (!switch_race_perf_export_ready() || (!perf_count && !perf_tail && !deferred_startup_pending)) return;
+    if (!switch_race_perf_export_ready() || (!perf_count && !perf_tail && !deferred_startup_pending && !correlation.count)) return;
     /* Only platform race-exit calls this in production, after handoff/close. */
     const uint64_t begin=xport_timer_get();
     char line[320];
@@ -207,6 +209,7 @@ void switch_race_perf_export(void) {
     for(unsigned i=0;i<perf_count;++i) format_race_perf(&perf_samples[i]);
     if(perf_tail) format_race_perf(&perf_samples[RACE_PERF_CAPACITY]);
     export_deferred_coverage();
+    race_correlation_export();
     snprintf(line,sizeof line,"Deferred GPU diagnostics export-us=%llu",(unsigned long long)(xport_timer_get()-begin));
     switch_live_race_gpu_debug(line);
     perf_count=0; perf_tail=false;
@@ -477,6 +480,7 @@ void switch_live_race_gpu_before_stock_present(void)
 void switch_live_race_gpu_scope(bool enabled)
 {
     if (!enabled) {
+        race_correlation_close();
         perspective_arena_end=0;
         perspective_track_scope=false;
         live_race_handoff("leaving single-player race");
@@ -487,6 +491,7 @@ void switch_live_race_gpu_scope(bool enabled)
         live_race_latched = false;
         live_race_latch_reason = "none";
         ++live_race_scope_id;
+        race_correlation_begin(live_race_scope_id);
         live_race_startup=(RaceStartupTrace){0};
         live_race_startup_reported=false;
         race_startup_mark(&live_race_startup,RACE_START_SCOPE,xport_timer_get()*UINT64_C(1000));
@@ -581,7 +586,16 @@ static bool live_race_draw_ot(uint32 *ordering_table)
     if (!race_gpu_mesa_submit_ot(live_race_gpu, &live_race_ot))
         switch_abort_game("Live race GPU OT submission failed; no stock retry");
     live_race_count_jobs(live_race_ot.plan.jobs,live_race_ot.plan.count);
+    ++correlation.ordering_table_sequence;
     switch_race_perf_add(RACE_CPU_OT_SUBMIT,xport_timer_get()-submit_start);
+    if (switch_race_correlation_active()) {
+        for (unsigned index=0;index<live_race_ot.plan.count;++index) {
+            const uint32_t *words=live_race_ot.plan.jobs[index].w;
+            if (words[OP]==COPY || words[OP]==COPY_ROW)
+                switch_race_correlation_event(RACE_CORRELATION_COPY_SUBMIT,submit_start,
+                    head,index,words[SRC],words[COLOR],words[LX]|(words[LY]<<16),words[WIDTH]|((words[HY]-words[LY])<<16));
+        }
+    }
     switch_race_startup_mark(RACE_START_SUBMIT_END);
     if (perspective && perspective_coverage[0].matched+perspective_coverage[1].matched!=matched_before)
         for (unsigned job=0;job<live_race_ot.plan.count;++job) {
@@ -658,6 +672,8 @@ static bool live_race_store(const PSX_RECT *rectangle, uint16_t *destination)
             }
             ++race_read_window.count;
             race_read_window.bytes+=(uint64_t)rectangle->w*rectangle->h*2u;
+            switch_race_correlation_event(RACE_CORRELATION_STORE,read_start,(uint32_t)elapsed,
+                rectangle->w*rectangle->h*2u,x|(y<<16),rectangle->w|((uint32_t)rectangle->h<<16),0,0);
             return true;
         }
         case RACE_GPU_REJECTED:
@@ -708,7 +724,12 @@ static bool live_race_present(void)
     switch_race_startup_mark(RACE_START_PRESENT_BEGIN);
     const uint64 present_start=xport_timer_get();
     const DockedPresenterResult result = switch_present_race_texture(&texture, display_width, display_height, crop);
-    switch_race_perf_add(RACE_CPU_PRESENT,xport_timer_get()-present_start);
+    const uint64_t present_end=xport_timer_get();
+    switch_race_perf_add(RACE_CPU_PRESENT,present_end-present_start);
+    if (switch_race_correlation_active())
+        switch_race_correlation_event(RACE_CORRELATION_SCANOUT,scan_start,(uint32_t)(present_start-scan_start),
+            (uint32_t)(present_end-present_start),display_x|((uint32_t)display_y<<16),
+            display_width|((uint32_t)display_height<<16),(uint32_t)result,correlation.ordering_table_sequence);
     if (result == DOCKED_PRESENTER_SUBMITTED) {
         switch_race_startup_mark(RACE_START_ACCEPTED);
         live_race_startup_report("accepted");

@@ -1,6 +1,7 @@
 #include "draft_signatures.h"
 #if defined(AP_SWITCH)
 #include "race_perf.h"
+#include "race_correlation.h"
 #endif
 #include "psx_gpu.h"
 #include <stdio.h>
@@ -550,6 +551,8 @@ uint32 sub_80013A9C(void)
 #if defined(AP_SWITCH)
         extern void switch_record_race_profile(uint64 update_us, uint64 scene_us, uint64 wait_us);
         uint64 profile_start = xport_timer_get();
+        switch_race_correlation_update(profile_start,R32(0x80065128u),R32(0x80065198u),
+            R32(0x800C7688u),R32(0x800C768Cu),R32(0x80064C08u));
 #endif
         if (R32(0x800651D0u) || R32(0x800651ACu))
             R32(0x80064A40u) = 1u;
@@ -677,7 +680,10 @@ uint32 sub_80013A9C(void)
 #endif
             race_call1(0x800B9374u, 0u);
 #if defined(AP_SWITCH)
-            switch_race_perf_add(RACE_CPU_TRACK,xport_timer_get()-profile_phase);
+            const uint64 profile_track_end=xport_timer_get();
+            switch_race_perf_add(RACE_CPU_TRACK,profile_track_end-profile_phase);
+            switch_race_correlation_event(RACE_CORRELATION_TRACK,profile_phase,
+                (uint32)(profile_track_end-profile_phase),0,0,0,0,0);
 #endif
         }
 #if defined(AP_SWITCH)
@@ -730,7 +736,10 @@ uint32 sub_80013A9C(void)
         sub_80039934();
         sub_80039A10();
 #if defined(AP_SWITCH)
-        switch_race_perf_add(RACE_CPU_FINAL_SUBMIT,xport_timer_get()-profile_submit);
+        const uint64 profile_submit_end=xport_timer_get();
+        switch_race_perf_add(RACE_CPU_FINAL_SUBMIT,profile_submit_end-profile_submit);
+        switch_race_correlation_event(RACE_CORRELATION_FINAL_SUBMIT,profile_submit,
+            (uint32)(profile_submit_end-profile_submit),0,0,0,0,0);
 #endif
         R32(0x80064A30u) += 1u;
         race_call0(0x8001372Cu);

@@ -1,4 +1,7 @@
 #include "draft_signatures.h"
+#if defined(AP_SWITCH)
+#include "race_correlation.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -207,6 +210,10 @@ void game_800B3810(void)
     if (!R32(0x800C7688u + (frame ^ 1u) * 4u))
     {
         R32(0x800C7450u) = 0u;
+#if defined(AP_SWITCH)
+        if (switch_race_correlation_active())
+            switch_race_correlation_event(RACE_CORRELATION_FLARE_RESULT,xport_timer_get(),frame,0,0,0,0,0);
+#endif
         return;
     }
     const sint32 store_result = StoreImage(&rectangle, (uint32 *)psx_addr(0x800C7488u, 512u));
@@ -222,6 +229,11 @@ void game_800B3810(void)
             if (R16(0x800C7488u + (row + column * 16u) * 2u) == 65535u)
                 ++count;
     R32(0x800C7450u) = count * 4u;
+#if defined(AP_SWITCH)
+    if (switch_race_correlation_active())
+        switch_race_correlation_event(RACE_CORRELATION_FLARE_RESULT,xport_timer_get(),frame,count*4u,
+            count!=0u,1,R32(0x800C7688u),R32(0x800C768Cu));
+#endif
     if (count)
         DrawOTag((uint32 *)psx_addr(0x800C73FCu + R32(0x80065128u) * 8u, 4u));
 }

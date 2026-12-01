@@ -78,7 +78,19 @@ sint32 xport_present(const uint32 *p,sint32 w,sint32 h,sint32 sx,sint32 sy,sint3
     (void)p;(void)w;(void)h;(void)sx;(void)sy;(void)sw;(void)sh;(void)s;++stock_uploads;return 1;
 }
 sint32 xport_is_headless(void){return 0;}
+#ifdef DRACER_FLARE_FIXTURE
+#include <windows.h>
+uint64 xport_timer_get(void) {
+    LARGE_INTEGER tick;
+    static LARGE_INTEGER frequency;
+    if(!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&tick);
+    return (uint64)(tick.QuadPart/frequency.QuadPart)*UINT64_C(1000000) +
+        (uint64)(tick.QuadPart%frequency.QuadPart)*UINT64_C(1000000)/(uint64)frequency.QuadPart;
+}
+#else
 uint64 xport_timer_get(void){return 0;}
+#endif
 sint32 xport_device_trace_enabled(void){return 0;}
 sint32 xport_memory_pointer_identity(const void *p,size_t n,XportMemoryRegion *r,uint32 *o){(void)p;(void)n;(void)r;(void)o;return 0;}
 sint32 xport_device_trace_begin(XportDeviceOperation *o,uint64 p,XportDevice d,XportDevicePrimitive a,XportDeviceDirection b,uint32 c,uint32 e){(void)o;(void)p;(void)d;(void)a;(void)b;(void)c;(void)e;abort();}
@@ -649,6 +661,9 @@ static void verify_planar_diagonal(unsigned flipped)
 
 #include "live_native_race_sidecar.inc"
 #include "live_native_race_perf.inc"
+#ifdef DRACER_FLARE_FIXTURE
+#include "live_native_race_flare.inc"
+#endif
 int main(int argc,char **argv){
     const EGLAttrib attrs[]={0x3203,strtol(getenv("DRACER_ANGLE_BACKEND"),NULL,0),EGL_NONE};
     const EGLint cfg_attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_NONE};
@@ -662,6 +677,13 @@ int main(int argc,char **argv){
     EGLSurface surf=eglCreatePbufferSurface(d,cfg,surf_attrs);
     assert(eglMakeCurrent(d,surf,surf,ctx));
     printf("Host GLES: %s / %s\n",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+#ifdef DRACER_FLARE_FIXTURE
+    if(argc==4 && !strcmp(argv[1],"--flare")) {
+        if(atoi(argv[2])==2) { verify_flare_gather_floor(); return 0; }
+        verify_flare_replay((unsigned)atoi(argv[2]),atoi(argv[3])!=0,getenv("DRACER_FLARE_PARITY")!=NULL);
+        return 0;
+    }
+#endif
     const bool prewarm=argc==2 && !strcmp(argv[1],"--prewarm");
     if(prewarm) {
         assert(race_gpu_mesa_prepare(false,42));

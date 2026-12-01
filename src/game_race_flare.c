@@ -1,4 +1,7 @@
 #include "draft_signatures.h"
+#if defined(AP_SWITCH)
+#include "race_correlation.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,6 +114,11 @@ void game_800B3924(void)
     memcpy(&point, psx_addr(0x800BF890u + track * 8u, sizeof(point)), sizeof(point));
     ordering_table = 0x800C73FCu + R32(0x80065128u) * 8u;
     ClearOTagPSX(ordering_table, 2u, 0x8005CCE8u, 0x8005CCD4u, 0x8005CC2Au, 0x8005CC24u, 0x800122D8u);
+#if defined(AP_SWITCH)
+    if (switch_race_correlation_active())
+        switch_race_correlation_event(RACE_CORRELATION_PROJECTION,xport_timer_get(),0,frame,track,
+            R32(0x80064A44u),!point.vx && !point.vy && !point.vz,0);
+#endif
     if (R32(0x80064A44u))
         return;
     if (!point.vx && !point.vy && !point.vz)
@@ -121,6 +129,11 @@ void game_800B3924(void)
     translation.t[2] = (sint32)R32(0x800BF990u);
     SetTransMatrix(&translation);
     projected_depth = gte_project_full_depth(&point, &screen, &flags);
+#if defined(AP_SWITCH)
+    if (switch_race_correlation_active())
+        switch_race_correlation_event(RACE_CORRELATION_PROJECTION,xport_timer_get(),1,
+            (uint32)screen,(uint32)projected_depth,(uint32)flags,frame,track);
+#endif
     if (projected_depth <= 0)
         return;
     x = (uint32)(sint32)(sint16)screen;
@@ -164,6 +177,13 @@ void game_800B3924(void)
     rectangle.y = (sint16)(candidate + flare_signed_half(environment + 10u));
     packet = 0x800C7420u + R32(0x80065128u) * 24u;
     flare_move(packet, &rectangle, 624u, 0u);
+#if defined(AP_SWITCH)
+    if (switch_race_correlation_active())
+        switch_race_correlation_event(RACE_CORRELATION_COPY_PACKET,xport_timer_get(),frame,
+            (uint16)rectangle.x|((uint32)(uint16)rectangle.y<<16),
+            (uint16)rectangle.w|((uint32)(uint16)rectangle.h<<16),624u,packet,
+            R32(R32(0x80065118u) + 112u) + 8u);
+#endif
     flare_link(packet, R32(R32(0x80065118u) + 112u) + 8u);
     frame = R32(0x80065128u);
     packet = 0x800C73ACu + frame * 40u;

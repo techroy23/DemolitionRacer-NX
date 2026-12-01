@@ -11,6 +11,7 @@ import subprocess
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 OUT=Path(os.environ.get('DRACER_PARITY_OUT', str(ROOT/'_build/evidence/sequential-fps-investigation/pixel-parity')))
+BASELINE=os.environ.get('DRACER_PARITY_BASELINE','9315836')
 ANGLE=Path('C:/Users/An2Kin/AppData/Local/hermes/tools/chromium-1208/chrome-win64')
 CC='C:/msys64/ucrt64/bin/gcc.exe'
 OUT.mkdir(parents=True,exist_ok=True)
@@ -60,15 +61,22 @@ for variant in ('baseline','candidate'):
     run([sys.executable,ROOT/'tools/embed_race_gpu_shaders.py',d],d/'embed.log')
     run([sys.executable,ROOT/'tools/instrument_live_native_race_gpu.py',ROOT/'src/xport/src/psx_gpu.c',d/'generated_psx_gpu.c'],d/'generate.log')
     if variant=='baseline':
-        source=subprocess.check_output(['git','show','9315836:src/platform/switch/race_gpu_mesa.c'],cwd=ROOT).decode()
+        source=subprocess.check_output(['git','show',BASELINE+':src/platform/switch/race_gpu_mesa.c'],cwd=ROOT).decode()
+        if BASELINE!='9315836':
+            (d/'live_native_race_gpu.inc').write_bytes(subprocess.check_output(['git','show',BASELINE+':src/platform/switch/live_native_race_gpu.inc'],cwd=ROOT))
+            (d/'baseline_adapter.h').write_text('''#include <stdint.h>
+/* Only the new test entry calls this no-op on an old diagnostic baseline. */
+static inline void switch_race_correlation_update(uint64_t a,uint32_t b,uint32_t c,uint32_t d,uint32_t e,uint32_t f) {(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;}
+''')
     else: source=(ROOT/'src/platform/switch/race_gpu_mesa.c').read_text()
     source=source.replace('void race_gpu_mesa_close(Gpu *gpu) {',helper+'\nvoid race_gpu_mesa_close(Gpu *gpu) {')
     source=source.replace('    return gpu->scan_texture;','    parity_scan(gpu,cw,ch);\n    return gpu->scan_texture;')
     source=source.replace('    ++gpu->counts.store_reads;','    parity_bytes(4,w,h,padded,(size_t)pairs*h*4u);\n    ++gpu->counts.store_reads;')
     source=source.replace('    gpu->counts.boundary_bytes=VRAM_BYTES;','    gpu->counts.boundary_bytes=VRAM_BYTES;\n    parity_bytes(5,1024,512,gpu->boundary,VRAM_BYTES);')
-    if variant=='baseline': source+=shim
+    if variant=='baseline' and BASELINE=='9315836': source+=shim
     (d/'backend.c').write_text(source)
     flags=['-std=gnu11','-fms-extensions','-fwrapv','-DTEST_REAL_SCENE_PRODUCER','-DAP_SWITCH','-DXPORT_NATIVE','-O2','-pipe','-flto','-fwhole-program','-fno-builtin-ccos','-fno-builtin-csin','-fno-builtin-catan','-DWND_TITLE="Replay"','-DWND_WIDTH=320','-DWND_HEIGHT=240','-DFIELD_RATE=60','-DAP_X64']
+    if variant=='baseline' and BASELINE!='9315836': flags += ['-include',str(d/'baseline_adapter.h')]
     includes=[d,ROOT/'tests/presenter_host',ROOT/'src/xport/src',ROOT/'replay',ROOT/'src/platform/switch',Path('C:/devkitPro/portlibs/switch/include')]
     files=[ROOT/'tests/test_live_native_race_gpu_hooks.c',d/'backend.c',ROOT/'src/platform/switch/race_gpu_store.c',ROOT/'replay/replay.c']
     files += [ROOT/('src/'+p+'.c') for p in ('game_race_scene_packets','game_race_scene_subdivide_ft','game_race_scene_subdivide_gt','game_race_scene_clip_ft','game_race_scene_clip_gt','game_race_scene','game_race_controls','draft_agent2','draft_agent3')]

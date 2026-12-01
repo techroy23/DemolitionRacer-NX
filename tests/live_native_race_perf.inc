@@ -13,6 +13,7 @@ static void verify_perf_windows(void) {
     memcpy(ot,words,sizeof words);
     gpu_set_display(0,8,320,240);
     permitted=perspective_requested=true; switch_live_race_gpu_scope(true);
+    switch_race_correlation_update(100,0,0,0,1,1);
     DrawOTag(ot);
     assert(live_race_gpu && race_cpu_profile.calls[RACE_CPU_PREFLIGHT]==1);
     assert(race_cpu_profile.calls[RACE_CPU_OT_SUBMIT]==1);
@@ -53,12 +54,18 @@ static void verify_perf_windows(void) {
     assert(strstr(perf_log,"reads=1 bytes=512 footprint=0,8..16,24"));
     assert(strstr(perf_log,"cpu-read-max-us="));
     assert(strstr(perf_log,"Race scanout API CPU"));
+    assert(strstr(perf_log,"Race correlation scope-id=1 records="));
+    assert(strstr(perf_log,"kind=4 ") && strstr(perf_log,"kind=7 "));
     assert(!race_gpu_previous.jobs && !race_gpu_previous.store_reads);
     assert(!perf_count && !perf_tail && !deferred_startup_pending && !deferred_coverage_pending);
     /* A second actual ownership scope has no stale windows or backend deltas. */
     switch_live_race_gpu_scope(false);
     switch_race_perf_begin();
     switch_live_race_gpu_scope(true);
+    switch_race_correlation_update(200,1,2,1,0,1);
+#ifdef DRACER_RACE_CORRELATION_H
+    assert(correlation.scope_id==2 && correlation.count==1 && !correlation.dropped);
+#endif
     DrawOTag(ot); assert(live_race_gpu);
     switch_race_perf_report();
     assert(perf_count==1 && perf_samples[0].scope_id==2 && perf_samples[0].previous.jobs==0);
@@ -67,6 +74,9 @@ static void verify_perf_windows(void) {
     assert(perf_tail && perf_samples[RACE_PERF_CAPACITY].scope_id==2);
     perf_log[0]=0; switch_race_perf_export();
     assert(strstr(perf_log,"scope-id=2") && !strstr(perf_log,"scope-id=1"));
+#ifdef DRACER_RACE_CORRELATION_H
+    assert(!correlation.count && !switch_race_correlation_active());
+#endif
     /* Overflow never formats, never changes resets/deltas; terminal slot survives. */
     switch_race_perf_begin(); perf_log[0]=0;
     for(unsigned i=0;i<RACE_PERF_CAPACITY+5;++i) {
