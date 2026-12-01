@@ -517,6 +517,11 @@ bool race_gpu_mesa_gather(void *opaque,unsigned x,unsigned y,unsigned w,unsigned
     SavedGraphicsState saved;
     if(!gpu || !gpu->seeded || !padded || x>=1024 || y>=512 || !w || w>16 || !h || h>16 ||
         h>512-y) return false;
+    /* STORE events use their own dimensions and completed-read delta; their
+     * sequence identifies the last scanout, not a future presentation. */
+    gpu->api_trace.generation=gpu->generation;
+    gpu->api_trace.width=w; gpu->api_trace.height=h; gpu->api_trace.resized=false;
+    gpu->api_trace.store_delta=gpu->counts.store_reads-gpu->api_trace.store_previous;
     api_store=true;
     api_trace=gpu->api_trace.enabled?&gpu->api_trace:NULL;
     if(!begin_operation(gpu,&saved)) {api_trace=NULL;return false;}

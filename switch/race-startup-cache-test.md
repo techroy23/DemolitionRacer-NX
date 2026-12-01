@@ -19,7 +19,9 @@ forgets names without deleting them; outstanding borrows reject destruction.
 DEBUG enables fixed-ID CPU API count/sum/max statistics and at most 32 slow events
 per reporting window (1 ms threshold, overflow counted). Scanout sequence,
 generation, dimensions, resize flag and STORE delta accompany slow events.
-STORE capture/prepare/draw/read/error/restore scopes are separate. Reporting uses
+STORE capture/prepare/draw/read/error/restore scopes are separate; STORE events
+identify the last scanout sequence and completed reads since it, with their own
+rectangle dimensions. Reporting uses
 existing profile/exit boundaries. No new GL query, fence, readback, forced wait,
 texture rotation or pacing change. The existing exceptional handoff is unchanged.
 

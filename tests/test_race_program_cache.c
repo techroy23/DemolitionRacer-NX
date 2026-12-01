@@ -96,6 +96,8 @@ static void fresh_race(bool perspective,uint64_t generation,unsigned pattern) {
     assert(g->api_trace.sequence==2 && !g->api_trace.resized);
     assert(api_trace==NULL);
     unsigned char padded[512]; assert(race_gpu_mesa_gather(g,624,0,16,16,padded));
+    assert(race_gpu_mesa_gather(g,624,0,16,16,padded));
+    assert(g->api_trace.store_delta==1); /* completed reads since last scanout */
     for(unsigned y=0;y<16;++y) assert(!memcmp(padded+32*y,vram+1024*y+624,32));
     /* Persist a nondefault uniform deliberately: acquisition must reset it. */
     glUseProgram(g->program); glUniform1i(g->batch_configuration,1); glUseProgram(before.program);
