@@ -54,8 +54,11 @@ static void verify_perf_windows(void) {
     assert(strstr(perf_log,"reads=1 bytes=512 footprint=0,8..16,24"));
     assert(strstr(perf_log,"cpu-read-max-us="));
     assert(strstr(perf_log,"Race scanout API CPU"));
-    assert(strstr(perf_log,"Race correlation scope-id=1 records="));
-    assert(strstr(perf_log,"kind=4 ") && strstr(perf_log,"kind=7 "));
+    assert(strstr(perf_log,"Race correlation version=2 scope-id=1 summarized-records="));
+    assert(strstr(perf_log,"store-count=1 bytes=512 "));
+    assert(strstr(perf_log,"scanouts=1 rejected=0 y8=1 y264=0 "));
+    assert(strstr(perf_log,"kinds-update/projection/copy-packet/copy-submit/store/track/submit/scanout/poll/flare/zero=1,0,0,0,1,0,0,1,0,0,0"));
+    assert(strstr(perf_log,"summarized-records=3 dropped=0"));
     assert(!race_gpu_previous.jobs && !race_gpu_previous.store_reads);
     assert(!perf_count && !perf_tail && !deferred_startup_pending && !deferred_coverage_pending);
     /* A second actual ownership scope has no stale windows or backend deltas. */
