@@ -74,8 +74,21 @@ bool flare_copy_vram(Gpu *gpu,void *destination) {
 }
 '''
 (build/'backend.c').write_text((ROOT/'src/platform/switch/race_gpu_mesa.c').read_text()+helper)
+mutation=os.environ.get('DRACER_FLARE_MUTE_PROBE')=='1'
+if not mutation and (build/'live_native_race_gpu.inc').exists():
+    raise RuntimeError('Private hook override exists: choose a fresh DRACER_FLARE_OUT, do not reuse mutation evidence')
+if mutation:
+    # Red-capability check: suppress only RAM record publication in a private
+    # generated copy, while retaining actual native OT/STORE/logger execution.
+    (build/'live_native_race_gpu.inc').write_text((ROOT/'src/platform/switch/live_native_race_gpu.inc').read_text())
+    core=(ROOT/'src/platform/switch/race_correlation.inc').read_text()
+    core=core.replace('if (!switch_race_correlation_active()) return;','return; /* isolated test mutation */',1)
+    (build/'race_correlation.inc').write_text(core)
 files=[ROOT/'tests/test_live_native_race_gpu_hooks.c',build/'backend.c',ROOT/'src/platform/switch/race_gpu_store.c',ROOT/'replay/replay.c',ANGLE/'libEGL.dll',ANGLE/'libGLESv2.dll']
 run([CC,*flags,*['-I'+str(path) for path in includes],*files,'-o',build/'fixture.exe'],build/'compile.log')
+if mutation:
+    run([build/'fixture.exe','--perf-windows'],build/'expected-publication-failure.log',{'DRACER_ANGLE_BACKEND':'0x320D'})
+    raise AssertionError('Muted recorder unexpectedly passed actual generated exporter checks')
 rows=[]
 for backend in ('0x320D','0x3450'):
     floor=run([build/'fixture.exe','--flare',2,1],build/f'{backend}-gather-floor.log',{'DRACER_ANGLE_BACKEND':backend})
