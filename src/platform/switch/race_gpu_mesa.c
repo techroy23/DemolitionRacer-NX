@@ -633,9 +633,20 @@ const uint32_t *race_gpu_mesa_stage_boundary(Gpu *gpu) {
 void race_gpu_mesa_diagnostics(Gpu *gpu,bool enabled) {
     if(gpu) gpu->api_trace.enabled=enabled;
 }
-void race_gpu_mesa_report_diagnostics(Gpu *gpu,void (*emit)(const char *)) {
-    if(!gpu || !emit || !gpu->api_trace.enabled) return;
+void race_gpu_mesa_take_diagnostics(Gpu *gpu,RaceApiTrace *out) {
+    if(!gpu || !gpu->api_trace.enabled) { memset(out,0,sizeof *out); return; }
     RaceApiTrace *t=&gpu->api_trace;
+    *out=*t;
+    memset(t->stats,0,sizeof t->stats); t->slow_count=0; t->overflow=0;
+}
+void race_gpu_mesa_report_diagnostics(Gpu *gpu,void (*emit)(const char *)) {
+    RaceApiTrace t;
+    if(!gpu || !emit || !gpu->api_trace.enabled) return;
+    race_gpu_mesa_take_diagnostics(gpu,&t);
+    race_gpu_mesa_format_diagnostics(&t,emit);
+}
+void race_gpu_mesa_format_diagnostics(const RaceApiTrace *t,void (*emit)(const char *)) {
+    if(!t->enabled || !emit) return;
 #define API_NAME(n) "gl" #n,
     static const char *const names[]={RACE_API_LIST(API_NAME)};
 #undef API_NAME
@@ -664,6 +675,5 @@ void race_gpu_mesa_report_diagnostics(Gpu *gpu,void (*emit)(const char *)) {
             (unsigned long long)e.store_delta,scopes[e.scope],names[e.api],(unsigned long long)(e.ns/1000));
         emit(line);
     }
-    memset(t->stats,0,sizeof t->stats); t->slow_count=0; t->overflow=0;
 }
 RaceGpuMesaCounters race_gpu_mesa_counters(const Gpu *gpu) { return gpu->counts; }

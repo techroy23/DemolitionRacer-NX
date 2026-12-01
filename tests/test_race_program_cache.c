@@ -114,6 +114,20 @@ int main(void) {
     assert(bounded.slow[31].sequence==99 && bounded.slow[31].generation==7 && bounded.slow[31].store_delta==3 && bounded.slow[31].resized);
     bounded.enabled=false; race_api_record(&bounded,RACE_API_DRAW,RACE_API_DrawArrays,9000000);
     assert(bounded.overflow==68);
+    /* Take/reset/format is CPU-only, including NULL and disabled backend. */
+    bounded.enabled=true;
+    Gpu dummy={0}; dummy.api_trace=bounded;
+    RaceApiTrace taken,again;
+    unsigned before_clocks=clocks,before_buffers=buffer_names,before_dispatch=dispatches;
+    race_gpu_mesa_take_diagnostics(&dummy,&taken);
+    assert(!memcmp(&taken,&bounded,sizeof taken));
+    assert(!dummy.api_trace.slow_count && !dummy.api_trace.overflow);
+    assert(!dummy.api_trace.stats[RACE_API_DRAW][RACE_API_DrawArrays].count);
+    assert(dummy.api_trace.sequence==99 && dummy.api_trace.generation==7 && dummy.api_trace.store_delta==3);
+    race_gpu_mesa_take_diagnostics(&dummy,&again);
+    assert(again.enabled && !again.slow_count && !again.stats[RACE_API_DRAW][RACE_API_DrawArrays].count);
+    race_gpu_mesa_take_diagnostics(NULL,&again); assert(!again.enabled);
+    assert(clocks==before_clocks && buffer_names==before_buffers && dispatches==before_dispatch);
     const EGLAttrib attrs[]={0x3203,strtol(getenv("DRACER_ANGLE_BACKEND"),NULL,0),EGL_NONE};
     EGLDisplay d=eglGetPlatformDisplay(0x3202,EGL_DEFAULT_DISPLAY,attrs);
     assert(eglInitialize(d,NULL,NULL) && eglBindAPI(EGL_OPENGL_ES_API));

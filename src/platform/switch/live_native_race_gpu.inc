@@ -22,36 +22,57 @@ void switch_race_startup_mark(RaceStartupMarker marker) {
     if (live_race_armed && !live_race_startup_reported)
         race_startup_mark(&live_race_startup,(unsigned)marker,xport_timer_get()*UINT64_C(1000));
 }
+static RaceStartupTrace deferred_startup_marks,deferred_startup_backend;
+static const char *deferred_startup_outcome;
+static uint64_t deferred_startup_scope_id,deferred_startup_sample_us,deferred_startup_dropped;
+static bool deferred_startup_pending;
 static void live_race_startup_report(const char *outcome) {
-    if (live_race_startup_reported) return;
+    if(live_race_startup_reported) return;
     live_race_startup_reported=true;
+    if(!switch_live_race_gpu_diagnostics()) return;
+    if(deferred_startup_pending) ++deferred_startup_dropped;
+    deferred_startup_pending=true;
+    deferred_startup_marks=live_race_startup;
+    deferred_startup_backend=*race_gpu_mesa_startup_trace(live_race_gpu);
+    deferred_startup_outcome=outcome;
+    deferred_startup_scope_id=live_race_scope_id;
+    deferred_startup_sample_us=xport_timer_get();
+}
+static void export_deferred_startup(void) {
+    if(!deferred_startup_pending) return;
+    deferred_startup_pending=false;
+    const char *outcome=deferred_startup_outcome;
     char line[320];
-    const RaceStartupTrace *init=race_gpu_mesa_startup_trace(live_race_gpu);
+    snprintf(line,sizeof line,"Deferred startup sample-us=%llu overwritten=%llu (outer timestamps are export time)",
+        (unsigned long long)deferred_startup_sample_us,(unsigned long long)deferred_startup_dropped);
+    switch_live_race_gpu_debug(line);
+    const RaceStartupTrace *init=&deferred_startup_backend;
     snprintf(line,sizeof line,"Race startup scope-id=%llu outcome=%s marks=%llx spans=%u dropped=%u (CPU elapsed us; nested, not GPU execution or visible scanout)",
-        (unsigned long long)live_race_scope_id,outcome,(unsigned long long)live_race_startup.seen,init->count,init->dropped);
+        (unsigned long long)deferred_startup_scope_id,outcome,(unsigned long long)deferred_startup_marks.seen,init->count,init->dropped);
     switch_live_race_gpu_debug(line);
     static const char *names[RACE_START_MARKS]={"scope","final-begin","env-end","ot-end","final-end","eligible","preflight-end","open-begin","open-end","seed-end","active","submit-end","scan-begin","scan-end","present-begin","accepted"};
-    const uint64_t origin=live_race_startup.marks[RACE_START_SCOPE];
-    for (unsigned i=0;i<RACE_START_MARKS;++i) if(live_race_startup.seen & (UINT64_C(1)<<i)) {
+    const uint64_t origin=deferred_startup_marks.marks[RACE_START_SCOPE];
+    for (unsigned i=0;i<RACE_START_MARKS;++i) if(deferred_startup_marks.seen & (UINT64_C(1)<<i)) {
         snprintf(line,sizeof line,"Race startup scope-id=%llu mark=%s scope-us=%llu",
-            (unsigned long long)live_race_scope_id,names[i],(unsigned long long)((live_race_startup.marks[i]-origin)/1000u));
+            (unsigned long long)deferred_startup_scope_id,names[i],(unsigned long long)((deferred_startup_marks.marks[i]-origin)/1000u));
         switch_live_race_gpu_debug(line);
     }
     for (unsigned i=0;i<init->count;++i) {
         const RaceStartupSpan *s=init->spans+i;
         /* Separate epochs: report backend offsets from its first span. */
         snprintf(line,sizeof line,"Race startup scope-id=%llu role=%s phase=%s backend-us=%llu elapsed-us=%llu",
-            (unsigned long long)live_race_scope_id,s->role,s->phase,
+            (unsigned long long)deferred_startup_scope_id,s->role,s->phase,
             (unsigned long long)((s->start_ns-init->spans[0].start_ns)/1000u),(unsigned long long)(s->elapsed_ns/1000u));
         switch_live_race_gpu_debug(line);
     }
 }
 static const char *live_race_latch_reason="none";
 static uint64_t race_job_kinds[7];
-static struct {
+typedef struct {
     uint64_t count, bytes, peak_us;
     unsigned x0,y0,x1,y1,peak_x,peak_y,peak_w,peak_h;
-} race_read_window;
+} RaceReadWindow;
+static RaceReadWindow race_read_window;
 static void live_race_count_jobs(const Job *jobs,unsigned count) {
     for (unsigned i=0;i<count;++i) {
         unsigned op=jobs[i].w[OP];
@@ -71,14 +92,73 @@ void switch_race_perf_add(RaceCpuPhase phase,uint64_t us) {
     race_cpu_profile_add(&race_cpu_profile,phase,us);
     if (phase==RACE_CPU_FINAL_SUBMIT) switch_race_startup_mark(RACE_START_FINAL_END);
 }
-void switch_race_perf_report(void) {
+/* Fixed RAM snapshots, never strings or GPU resources. First 256 windows plus
+ * one reserved GPU-close tail. Overflow still resets all measurement windows. */
+#define DRACER_DEFERRED_RACE_PERF 1
+enum { RACE_PERF_CAPACITY = 256 };
+typedef struct {
+    uint64_t sample_us, scope_id;
+    RaceCpuProfile cpu;
+    RaceReadWindow read;
+    uint64_t jobs[7];
+    RaceGpuMesaCounters gpu, previous;
+    RaceApiTrace api;
+    const char *reason; /* Call sites pass static string literals only. */
+    bool has_gpu, latched, armed, tail;
+} RacePerfSample;
+static RacePerfSample perf_samples[RACE_PERF_CAPACITY+1];
+static unsigned perf_count;
+static bool perf_tail;
+static uint64_t perf_dropped, perf_capture_us, perf_capture_peak;
+static void reset_deferred_coverage(void);
+static void export_deferred_coverage(void);
+void switch_race_perf_begin(void) {
+    reset_deferred_coverage();
+    deferred_startup_pending=false; deferred_startup_dropped=0;
+    perf_count=0; perf_tail=false;
+    perf_dropped=perf_capture_us=perf_capture_peak=0;
+}
+static void capture_race_perf(bool tail) {
+    const uint64_t begin=xport_timer_get();
+    const RaceCpuProfile cpu=race_cpu_profile_take(&race_cpu_profile);
+    RaceGpuMesaCounters c={0};
+    RaceApiTrace api;
+    race_gpu_mesa_take_diagnostics(live_race_gpu,&api);
+    if(live_race_gpu) c=race_gpu_mesa_counters(live_race_gpu);
+    if(switch_live_race_gpu_diagnostics()) {
+        const unsigned slot=tail?RACE_PERF_CAPACITY:perf_count;
+        if(tail && perf_tail) ++perf_dropped;
+        if(tail || perf_count<RACE_PERF_CAPACITY) {
+            RacePerfSample *p=&perf_samples[slot];
+            p->sample_us=begin; p->scope_id=live_race_scope_id;
+            p->cpu=cpu; p->read=race_read_window;
+            memcpy(p->jobs,race_job_kinds,sizeof p->jobs);
+            p->gpu=c; p->previous=race_gpu_previous; p->api=api;
+            p->reason=live_race_latch_reason;
+            p->has_gpu=live_race_gpu!=NULL; p->latched=live_race_latched;
+            p->armed=live_race_armed; p->tail=tail;
+            if(tail) perf_tail=true; else ++perf_count;
+        } else ++perf_dropped;
+    }
+    memset(race_job_kinds,0,sizeof race_job_kinds);
+    memset(&race_read_window,0,sizeof race_read_window);
+    race_gpu_previous=c;
+    const uint64_t elapsed=xport_timer_get()-begin;
+    perf_capture_us+=elapsed;
+    if(elapsed>perf_capture_peak) perf_capture_peak=elapsed;
+}
+void switch_race_perf_report(void) { capture_race_perf(false); }
+static void format_race_perf(const RacePerfSample *sample) {
     static const char *names[RACE_CPU_PHASES]={"physics","scene_misc","stream","track","cars","effects","scene_tail",
         "sidecar_clear","preflight","ot_submit","scanout","present","final_submit"};
-    RaceCpuProfile p=race_cpu_profile_take(&race_cpu_profile);
+    const RaceCpuProfile p=sample->cpu;
     char line[1024];
+    snprintf(line,sizeof line,"Deferred GPU window scope-id=%llu sample-us=%llu tail=%u has-gpu=%u (outer timestamps are export time; sample-us is application clock)",
+        (unsigned long long)sample->scope_id,(unsigned long long)sample->sample_us,(unsigned)sample->tail,(unsigned)sample->has_gpu);
+    switch_live_race_gpu_debug(line);
     snprintf(line,sizeof line,"Race ownership scope-id=%llu owner=%s stock-latched=%u reason=%s armed=%u",
-        (unsigned long long)live_race_scope_id,live_race_gpu && !live_race_latched?"gpu":"stock",
-        (unsigned)live_race_latched,live_race_latch_reason,(unsigned)live_race_armed);
+        (unsigned long long)sample->scope_id,sample->has_gpu && !sample->latched?"gpu":"stock",
+        (unsigned)sample->latched,sample->reason,(unsigned)sample->armed);
     switch_live_race_gpu_debug(line);
     size_t used=(size_t)snprintf(line,sizeof line,"Race CPU window us/calls/max (nested):");
     for(unsigned i=0;i<RACE_CPU_PHASES && used<sizeof line;++i) {
@@ -89,22 +169,20 @@ void switch_race_perf_report(void) {
     }
     switch_live_race_gpu_debug(line);
     snprintf(line,sizeof line,"Race GPU workload: tri=%llu rect=%llu fill=%llu upload=%llu copy=%llu copy-row=%llu (lowered jobs, not packets or stock CPU work)",
-        (unsigned long long)race_job_kinds[TRI],(unsigned long long)race_job_kinds[REPLAY_RECT],
-        (unsigned long long)race_job_kinds[FILL],(unsigned long long)race_job_kinds[UPLOAD],
-        (unsigned long long)race_job_kinds[COPY],(unsigned long long)race_job_kinds[COPY_ROW]);
+        (unsigned long long)sample->jobs[TRI],(unsigned long long)sample->jobs[REPLAY_RECT],
+        (unsigned long long)sample->jobs[FILL],(unsigned long long)sample->jobs[UPLOAD],
+        (unsigned long long)sample->jobs[COPY],(unsigned long long)sample->jobs[COPY_ROW]);
     switch_live_race_gpu_debug(line);
-    memset(race_job_kinds,0,sizeof race_job_kinds);
     snprintf(line,sizeof line,"Race GPU STORE window: reads=%llu bytes=%llu footprint=%u,%u..%u,%u cpu-read-max-us=%llu max-rect=%u,%u/%ux%u (synchronous CPU elapsed; footprint bounding box, not unique pixels)",
-        (unsigned long long)race_read_window.count,(unsigned long long)race_read_window.bytes,
-        race_read_window.x0,race_read_window.y0,race_read_window.x1,race_read_window.y1,
-        (unsigned long long)race_read_window.peak_us,race_read_window.peak_x,race_read_window.peak_y,
-        race_read_window.peak_w,race_read_window.peak_h);
+        (unsigned long long)sample->read.count,(unsigned long long)sample->read.bytes,
+        sample->read.x0,sample->read.y0,sample->read.x1,sample->read.y1,
+        (unsigned long long)sample->read.peak_us,sample->read.peak_x,sample->read.peak_y,
+        sample->read.peak_w,sample->read.peak_h);
     switch_live_race_gpu_debug(line);
-    memset(&race_read_window,0,sizeof race_read_window);
-    if(!live_race_gpu) return;
-    RaceGpuMesaCounters c=race_gpu_mesa_counters(live_race_gpu);
-#define PERF_DELTA(field) (unsigned long long)(c.field-race_gpu_previous.field)
-#define PERF_US(field) (unsigned long long)((c.field-race_gpu_previous.field)/1000u)
+    if(!sample->has_gpu) return;
+    RaceGpuMesaCounters c=sample->gpu;
+#define PERF_DELTA(field) (unsigned long long)(c.field-sample->previous.field)
+#define PERF_US(field) (unsigned long long)((c.field-sample->previous.field)/1000u)
     snprintf(line,sizeof line,"Race GPU CPU window: jobs=%llu dispatches=%llu tiles=%llu serial=%llu capacity=%llu hazard=%llu capture-us=%llu restore-us=%llu schedule-us=%llu upload-us=%llu dispatch-us=%llu submit-us=%llu store-draw-us=%llu store-read-wait-us=%llu store-restore-us=%llu reads=%llu scanout-us=%llu (CPU elapsed, not GPU execution)",
         PERF_DELTA(jobs),PERF_DELTA(dispatches),PERF_DELTA(tile_dispatches),PERF_DELTA(serial_dispatches),
         PERF_DELTA(capacity_splits),PERF_DELTA(hazard_splits),PERF_US(capture_ns),PERF_US(restore_ns),PERF_US(schedule_ns),
@@ -113,9 +191,27 @@ void switch_race_perf_report(void) {
 #undef PERF_DELTA
 #undef PERF_US
     switch_live_race_gpu_debug(line);
-    race_gpu_mesa_report_diagnostics(live_race_gpu,switch_live_race_gpu_debug);
-    race_gpu_previous=c;
+    race_gpu_mesa_format_diagnostics(&sample->api,switch_live_race_gpu_debug);
 }
+bool switch_race_perf_export_ready(void) { return live_race_gpu==NULL; }
+void switch_race_perf_export(void) {
+    if (!switch_race_perf_export_ready() || (!perf_count && !perf_tail && !deferred_startup_pending)) return;
+    /* Only platform race-exit calls this in production, after handoff/close. */
+    const uint64_t begin=xport_timer_get();
+    char line[320];
+    snprintf(line,sizeof line,"Deferred GPU diagnostics records=%u tail=%u dropped=%llu storage-bytes=%zu capture-us=%llu capture-max-us=%llu",
+        perf_count,(unsigned)perf_tail,(unsigned long long)perf_dropped,sizeof perf_samples,
+        (unsigned long long)perf_capture_us,(unsigned long long)perf_capture_peak);
+    switch_live_race_gpu_debug(line);
+    export_deferred_startup();
+    for(unsigned i=0;i<perf_count;++i) format_race_perf(&perf_samples[i]);
+    if(perf_tail) format_race_perf(&perf_samples[RACE_PERF_CAPACITY]);
+    export_deferred_coverage();
+    snprintf(line,sizeof line,"Deferred GPU diagnostics export-us=%llu",(unsigned long long)(xport_timer_get()-begin));
+    switch_live_race_gpu_debug(line);
+    perf_count=0; perf_tail=false;
+}
+
 
 
 enum { PERSPECTIVE_PACKET_CAPACITY=8192, PERSPECTIVE_PACKET_PROBES=16 };
@@ -141,6 +237,46 @@ typedef struct {
 } RacePerspectiveProducerCoverage;
 static RacePerspectiveProducerCoverage perspective_producer[RACE_PERSPECTIVE_SOURCES][2];
 static uint64 perspective_bounds, perspective_capacity, perspective_duplicate;
+static RacePerspectiveCoverage deferred_coverage[2];
+static RacePerspectiveProducerCoverage deferred_producer[RACE_PERSPECTIVE_SOURCES][2];
+static uint64 deferred_bounds,deferred_capacity,deferred_duplicate,deferred_coverage_dropped,deferred_coverage_sample_us;
+static bool deferred_coverage_pending;
+static void reset_deferred_coverage(void) { deferred_coverage_pending=false; deferred_coverage_dropped=0; }
+static void export_deferred_coverage(void) {
+    if(!deferred_coverage_pending) return;
+    char header[160];
+    snprintf(header,sizeof header,"Deferred perspective sample-us=%llu dropped=%llu (export time outside)",
+        (unsigned long long)deferred_coverage_sample_us,(unsigned long long)deferred_coverage_dropped);
+    switch_live_race_gpu_debug(header);
+    char coverage[512];
+    for (unsigned i=0;i<2;++i) {
+        const RacePerspectiveCoverage *c=deferred_coverage+i;
+        snprintf(coverage,sizeof coverage,"Race perspective arity=%u: recorded=%llu matched=%llu enhanced_jobs=%llu equal_jobs=%llu missing=%llu changed=%llu format=%llu invalid=%llu rtpt=%llu rtps=%llu clip=%llu subdivide=%llu",i+3u,
+            (unsigned long long)c->recorded,(unsigned long long)c->matched,(unsigned long long)c->enhanced,
+            (unsigned long long)c->equal,(unsigned long long)c->missing,(unsigned long long)c->changed,
+            (unsigned long long)c->format,(unsigned long long)c->invalid,
+            (unsigned long long)c->producer[RACE_PERSPECTIVE_RTPT],(unsigned long long)c->producer[RACE_PERSPECTIVE_RTPS],
+            (unsigned long long)c->producer[RACE_PERSPECTIVE_CLIP],(unsigned long long)c->producer[RACE_PERSPECTIVE_SUBDIVIDE]);
+        switch_live_race_gpu_debug(coverage);
+    }
+    for (unsigned source=RACE_PERSPECTIVE_NEAR_LEAF;source<RACE_PERSPECTIVE_SOURCES;++source)
+        for (unsigned i=0;i<2;++i) {
+            const RacePerspectiveProducerCoverage *c=&deferred_producer[source][i];
+            snprintf(coverage,sizeof coverage,
+                "Race perspective %s arity=%u: recorded_packets=%llu matched_packets=%llu partial_packets=%llu changed=%llu format=%llu invalid=%llu rtpt=%llu rtps=%llu clip=%llu near_helper_entries=%llu",
+                source==RACE_PERSPECTIVE_NEAR_LEAF?"near-leaf":"near-parent",i+3u,
+                (unsigned long long)c->recorded,(unsigned long long)c->matched,(unsigned long long)c->partial,
+                (unsigned long long)c->changed,(unsigned long long)c->format,(unsigned long long)c->invalid,
+                (unsigned long long)c->producer[RACE_PERSPECTIVE_RTPT],(unsigned long long)c->producer[RACE_PERSPECTIVE_RTPS],
+                (unsigned long long)c->producer[RACE_PERSPECTIVE_CLIP],(unsigned long long)c->producer[RACE_PERSPECTIVE_SUBDIVIDE]);
+            switch_live_race_gpu_debug(coverage);
+        }
+    snprintf(coverage,sizeof coverage,"Race perspective sidecar: bounds=%llu probe_full=%llu duplicate=%llu",
+        (unsigned long long)deferred_bounds,(unsigned long long)deferred_capacity,(unsigned long long)deferred_duplicate);
+    switch_live_race_gpu_debug(coverage);
+    deferred_coverage_pending=false;
+}
+
 
 void switch_race_perspective_fallback(unsigned arity, RacePerspectiveSource source, RacePerspectiveFallback reason)
 {
@@ -286,34 +422,14 @@ void switch_live_race_gpu_shutdown(void)
     perspective_arena_end=0;
     perspective_track_scope=false;
     if (live_race_gpu) {
-        switch_race_perf_report();
-        if (switch_live_race_perspective_permitted() || perspective_coverage[0].recorded || perspective_coverage[1].recorded) {
-            char coverage[512];
-            for (unsigned i=0;i<2;++i) {
-                const RacePerspectiveCoverage *c=perspective_coverage+i;
-                snprintf(coverage,sizeof coverage,"Race perspective arity=%u: recorded=%llu matched=%llu enhanced_jobs=%llu equal_jobs=%llu missing=%llu changed=%llu format=%llu invalid=%llu rtpt=%llu rtps=%llu clip=%llu subdivide=%llu",i+3u,
-                    (unsigned long long)c->recorded,(unsigned long long)c->matched,(unsigned long long)c->enhanced,
-                    (unsigned long long)c->equal,(unsigned long long)c->missing,(unsigned long long)c->changed,
-                    (unsigned long long)c->format,(unsigned long long)c->invalid,
-                    (unsigned long long)c->producer[RACE_PERSPECTIVE_RTPT],(unsigned long long)c->producer[RACE_PERSPECTIVE_RTPS],
-                    (unsigned long long)c->producer[RACE_PERSPECTIVE_CLIP],(unsigned long long)c->producer[RACE_PERSPECTIVE_SUBDIVIDE]);
-                switch_live_race_gpu_debug(coverage);
-            }
-            for (unsigned source=RACE_PERSPECTIVE_NEAR_LEAF;source<RACE_PERSPECTIVE_SOURCES;++source)
-                for (unsigned i=0;i<2;++i) {
-                    const RacePerspectiveProducerCoverage *c=&perspective_producer[source][i];
-                    snprintf(coverage,sizeof coverage,
-                        "Race perspective %s arity=%u: recorded_packets=%llu matched_packets=%llu partial_packets=%llu changed=%llu format=%llu invalid=%llu rtpt=%llu rtps=%llu clip=%llu near_helper_entries=%llu",
-                        source==RACE_PERSPECTIVE_NEAR_LEAF?"near-leaf":"near-parent",i+3u,
-                        (unsigned long long)c->recorded,(unsigned long long)c->matched,(unsigned long long)c->partial,
-                        (unsigned long long)c->changed,(unsigned long long)c->format,(unsigned long long)c->invalid,
-                        (unsigned long long)c->producer[RACE_PERSPECTIVE_RTPT],(unsigned long long)c->producer[RACE_PERSPECTIVE_RTPS],
-                        (unsigned long long)c->producer[RACE_PERSPECTIVE_CLIP],(unsigned long long)c->producer[RACE_PERSPECTIVE_SUBDIVIDE]);
-                    switch_live_race_gpu_debug(coverage);
-                }
-            snprintf(coverage,sizeof coverage,"Race perspective sidecar: bounds=%llu probe_full=%llu duplicate=%llu",
-                (unsigned long long)perspective_bounds,(unsigned long long)perspective_capacity,(unsigned long long)perspective_duplicate);
-            switch_live_race_gpu_debug(coverage);
+        capture_race_perf(true);
+        if (switch_live_race_gpu_diagnostics()) {
+            if(deferred_coverage_pending) ++deferred_coverage_dropped;
+            deferred_coverage_pending=true;
+            deferred_coverage_sample_us=xport_timer_get();
+            memcpy(deferred_coverage,perspective_coverage,sizeof deferred_coverage);
+            memcpy(deferred_producer,perspective_producer,sizeof deferred_producer);
+            deferred_bounds=perspective_bounds; deferred_capacity=perspective_capacity; deferred_duplicate=perspective_duplicate;
         }
         const RaceGpuMesaCounters stats = race_gpu_mesa_counters(live_race_gpu);
         char line[512];

@@ -1,6 +1,7 @@
 #ifndef DRACER_RACE_PERF_H
 #define DRACER_RACE_PERF_H
 #include <stdint.h>
+#include <stdbool.h>
 #include <string.h>
 /* CPU elapsed only. Nested phases are explicitly not additive. */
 typedef enum {
@@ -23,5 +24,8 @@ static inline RaceCpuProfile race_cpu_profile_take(RaceCpuProfile *p) {
 }
 void switch_race_perf_add(RaceCpuPhase phase,uint64_t us);
 void switch_race_perf_report(void);
+void switch_race_perf_begin(void);
+bool switch_race_perf_export_ready(void);
+void switch_race_perf_export(void);
 void switch_race_perf_reset(void);
 #endif

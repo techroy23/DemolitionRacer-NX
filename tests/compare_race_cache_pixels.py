@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 ROOT=Path(__file__).resolve().parents[1]
-OUT=ROOT/'_build/evidence/sequential-fps-investigation/pixel-parity'
+OUT=Path(os.environ.get('DRACER_PARITY_OUT', str(ROOT/'_build/evidence/sequential-fps-investigation/pixel-parity')))
 ANGLE=Path('C:/Users/An2Kin/AppData/Local/hermes/tools/chromium-1208/chrome-win64')
 CC='C:/msys64/ucrt64/bin/gcc.exe'
 OUT.mkdir(parents=True,exist_ok=True)
@@ -48,6 +48,8 @@ bool race_gpu_mesa_prepare(bool p,uint64_t g) {(void)p;(void)g;return true;}
 bool race_gpu_mesa_release_generation(uint64_t g) {(void)g;return true;}
 void race_gpu_mesa_diagnostics(Gpu *g,bool enabled) {(void)g;(void)enabled;}
 void race_gpu_mesa_report_diagnostics(Gpu *g,void (*emit)(const char *)) {(void)g;(void)emit;}
+void race_gpu_mesa_take_diagnostics(Gpu *g,RaceApiTrace *out) {(void)g;memset(out,0,sizeof *out);}
+void race_gpu_mesa_format_diagnostics(const RaceApiTrace *t,void (*emit)(const char *)) {(void)t;(void)emit;}
 '''
 def run(args,log,extra=None):
     e=dict(env);e.update(extra or {})

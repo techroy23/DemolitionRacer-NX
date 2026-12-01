@@ -27,7 +27,8 @@ static bool perspective_requested;
 bool switch_live_race_perspective_permitted(void) { return perspective_requested; }
 
 bool switch_live_race_gpu_permitted(void) { return permitted; }
-bool switch_live_race_gpu_diagnostics(void) { return true; }
+static bool diagnostics_enabled=true;
+bool switch_live_race_gpu_diagnostics(void) { return diagnostics_enabled; }
 static char perf_log[65536];
 void switch_live_race_gpu_debug(const char *message) {
     fprintf(stderr,"DEBUG %s\n",message);
@@ -766,12 +767,21 @@ int main(int argc,char **argv){
     switch_live_race_gpu_scope(false);
     /* Open failure reports once without claiming GPU ownership, and next scope
      * must start fresh. No GL calls can run with no current context. */
+    switch_race_perf_begin();
+    perf_log[0]=0;
     switch_live_race_gpu_scope(true);
     assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));
     DrawOTag(ot);
+    assert(!strstr(perf_log,"Race startup"));
     assert(!live_race_gpu && live_race_latched && live_race_startup_reported);
     assert(!(live_race_startup.seen & (UINT64_C(1)<<RACE_START_ACTIVE)));
     assert(race_gpu_mesa_startup_trace(NULL)->count==0);
+    assert(deferred_startup_pending && !strcmp(deferred_startup_outcome,"backend-open-or-seed-failed"));
+    switch_live_race_gpu_scope(false);
+    switch_race_perf_export(); /* No current GL context needed for deferred format. */
+    assert(strstr(perf_log,"outcome=backend-open-or-seed-failed"));
+    assert(!strstr(perf_log,"outcome=accepted"));
+    switch_race_perf_begin();
     assert(eglMakeCurrent(d,surf,surf,ctx));
     switch_live_race_gpu_scope(false);
     switch_live_race_gpu_scope(true);

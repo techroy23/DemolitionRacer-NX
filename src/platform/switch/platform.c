@@ -14,6 +14,7 @@
 #include "game_exit.h"
 #include "race_startup_trace.h"
 #include "race_gpu_mesa.h"
+#include "race_perf.h"
 
 #define XPORT_NO_PSYQ_CRITICAL_SECTION
 #include "psx_spu.h"
@@ -248,16 +249,24 @@ static bool blit_with_display_worker(DisplayJob job, uint32_t *visible_colors)
 static uint64 race_id;
 static unsigned race_level, race_circuit;
 static void reset_race_profile(void);
+static void begin_race_profile(void);
+static void capture_race_profile(bool tail);
+static void export_race_profile(void);
 
 void switch_set_race_display_active(bool active)
 {
     if (race_display_active == active)
         return;
     race_display_active = active;
+    if (!active && diagnostic_log && diagnostic_threshold >= DIAGNOSTICS_DEBUG) {
+        capture_race_profile(true);
+        switch_race_perf_report();
+    }
     reset_race_profile();
     if (active)
     {
         ++race_id;
+        begin_race_profile();
         race_display_start = xport_timer_get();
         race_display_start_frames = presented_frames;
         race_display_start_failures = failed_frames;
@@ -296,6 +305,10 @@ void switch_set_race_display_active(bool active)
             switch_log(DIAGNOSTICS_INFO, "Race display worker: frames=%llu main-core=%u worker-core=%u wait-avg-us=%llu wait-max-us=%llu",
                        (unsigned long long)worker_frames, (unsigned)svcGetCurrentProcessorNumber(), (unsigned)display_worker_core,
                        (unsigned long long)(worker_frames ? worker_wait_total / worker_frames : 0), (unsigned long long)worker_wait_peak);
+        if (switch_race_perf_export_ready()) {
+            export_race_profile();
+            switch_race_perf_export();
+        }
     }
 }
 
@@ -468,46 +481,95 @@ void switch_log_movie_source_end(const char *path, uint32 frame_number)
 #include "race_perf.h"
 /* reset_race_profile is called only after any GPU handoff at race exit. */
 /* Per-race iteration window; reset on display scope transitions. */
-static uint64 update_total, scene_total, wait_total, peak, window_start, window_submitted;
+enum { RACE_PROFILE_CAPACITY = 256 };
+typedef struct {
+    uint64 sample_us, start_us, wall_start_us, submitted, update, scene, wait, peak;
+    uint64 collision_total, collision_peak;
+    unsigned frames, contacts;
+    bool tail;
+} RaceProfileSample;
+static RaceProfileSample profile_samples[RACE_PROFILE_CAPACITY + 1];
+static unsigned profile_count;
+static bool profile_tail;
+static uint64 profile_dropped, profile_capture_us, profile_capture_peak;
+static uint64 update_total, scene_total, wait_total, peak, window_start, window_submitted, wall_start;
 static unsigned frames;
 static void reset_race_profile(void)
 {
     switch_race_perf_reset();
-    update_total=scene_total=wait_total=peak=window_start=0;
+    update_total=scene_total=wait_total=peak=window_start=wall_start=0;
     window_submitted=presented_frames;
     frames=0;
     collision_response_count=0;
     collision_response_total=collision_response_peak=0;
+}
+static void begin_race_profile(void)
+{
+    profile_count=0; profile_tail=false;
+    profile_dropped=profile_capture_us=profile_capture_peak=0;
+    switch_race_perf_begin();
+}
+static void capture_race_profile(bool tail)
+{
+    const uint64 begin=xport_timer_get();
+    unsigned slot=tail ? RACE_PROFILE_CAPACITY : profile_count;
+    if (tail && profile_tail) ++profile_dropped;
+    if (tail || profile_count<RACE_PROFILE_CAPACITY) {
+        profile_samples[slot]=(RaceProfileSample){begin,window_start,wall_start,
+            presented_frames-window_submitted,update_total,scene_total,wait_total,peak,
+            collision_response_total,collision_response_peak,frames,collision_response_count,tail};
+        if (tail) profile_tail=true; else ++profile_count;
+    } else ++profile_dropped;
+    collision_response_count=0;
+    collision_response_total=collision_response_peak=0;
+    frames=0;
+    window_submitted=presented_frames;
+    wall_start=begin;
+    update_total=scene_total=wait_total=peak=0;
+    const uint64 us=xport_timer_get()-begin;
+    profile_capture_us+=us;
+    if(us>profile_capture_peak) profile_capture_peak=us;
+}
+static void export_race_profile(void)
+{
+    if (!profile_count && !profile_tail) return;
+    /* Caller has left race_display_active and GPU ownership. Export time only. */
+    const uint64 begin=xport_timer_get();
+    switch_log(DIAGNOSTICS_DEBUG,"Deferred race profile race-id=%llu records=%u tail=%u dropped=%llu storage-bytes=%zu capture-us=%llu capture-max-us=%llu (outer timestamps are export time; sample-us is original application clock)",
+        (unsigned long long)race_id,profile_count,(unsigned)profile_tail,(unsigned long long)profile_dropped,
+        sizeof profile_samples,(unsigned long long)profile_capture_us,(unsigned long long)profile_capture_peak);
+    for(unsigned i=0;i<profile_count+(unsigned)profile_tail;++i) {
+        const RaceProfileSample *p=&profile_samples[i==profile_count?RACE_PROFILE_CAPACITY:i];
+        const unsigned n=p->frames?p->frames:1;
+        switch_log(DIAGNOSTICS_DEBUG,"Race profile race-id=%llu level=%u circuit=%u sample-us=%llu tail=%u iterations=%u submitted=%llu window-us=%llu wall-start-us=%llu wall-end-us=%llu update-avg-us=%llu scene-avg-us=%llu pacing-avg-us=%llu measured-peak-us=%llu",
+            (unsigned long long)race_id,race_level,race_circuit,(unsigned long long)p->sample_us,(unsigned)p->tail,p->frames,
+            (unsigned long long)p->submitted,(unsigned long long)(p->frames?p->sample_us-p->start_us:0),
+            (unsigned long long)p->wall_start_us,(unsigned long long)p->sample_us,
+            (unsigned long long)(p->update/n),(unsigned long long)(p->scene/n),(unsigned long long)(p->wait/n),(unsigned long long)p->peak);
+        switch_log(DIAGNOSTICS_DEBUG,"Collision profile contacts=%u response-total-us=%llu response-max-us=%llu",
+            p->contacts,(unsigned long long)p->collision_total,(unsigned long long)p->collision_peak);
+    }
+    switch_log(DIAGNOSTICS_DEBUG,"Deferred race profile export-us=%llu",(unsigned long long)(xport_timer_get()-begin));
+    profile_count=0; profile_tail=false;
 }
 void switch_record_race_profile(uint64 update_us, uint64 scene_us, uint64 wait_us)
 {
     if (diagnostic_threshold < DIAGNOSTICS_DEBUG || !diagnostic_log)
         return;
     uint64 now = xport_timer_get();
-    if (!frames)
+    if (!frames) {
         window_start = now - (update_us + scene_us + wait_us);
+        if(!wall_start) wall_start=window_start;
+    }
     update_total += update_us;
     scene_total += scene_us;
     wait_total += wait_us;
     uint64 measured_us = update_us + scene_us + wait_us;
-    if (measured_us > peak)
-        peak = measured_us;
+    if (measured_us > peak) peak = measured_us;
     ++frames;
-    if (now - window_start >= 2000000)
-    {
-        switch_log(DIAGNOSTICS_DEBUG, "Race profile race-id=%llu level=%u circuit=%u iterations=%u submitted=%llu window-us=%llu update-avg-us=%llu scene-avg-us=%llu pacing-avg-us=%llu measured-peak-us=%llu",
-                   (unsigned long long)race_id,race_level,race_circuit,frames,
-                   (unsigned long long)(presented_frames-window_submitted), (unsigned long long)(now - window_start), (unsigned long long)(update_total / frames),
-                   (unsigned long long)(scene_total / frames), (unsigned long long)(wait_total / frames), (unsigned long long)peak);
-        switch_log(DIAGNOSTICS_DEBUG, "Collision profile contacts=%u response-total-us=%llu response-max-us=%llu",
-                   collision_response_count, (unsigned long long)collision_response_total,
-                   (unsigned long long)collision_response_peak);
+    if (now - window_start >= 2000000) {
+        capture_race_profile(false);
         switch_race_perf_report();
-        collision_response_count = 0;
-        collision_response_total = collision_response_peak = 0;
-        frames = 0;
-        window_submitted=presented_frames;
-        update_total = scene_total = wait_total = peak = 0;
     }
 }
 
@@ -1690,6 +1752,12 @@ int main(void)
                (unsigned long long)borrowed_texture_frames,
                (unsigned)g_xport_audio_submitted_buffers, (unsigned)g_xport_audio_callback_overruns);
     xport_shutdown();
+    /* Unwind/exit-chord may have skipped the ordinary race handoff. Shutdown
+     * captures the GPU-close tail before freeing it; export only afterwards. */
+    if (diagnostic_log && diagnostic_threshold >= DIAGNOSTICS_DEBUG) {
+        export_race_profile();
+        switch_race_perf_export();
+    }
     if (exit_locked)
         appletUnlockExit();
     switch_log(exit_code == 0 ? DIAGNOSTICS_INFO : DIAGNOSTICS_ERROR,

@@ -2,6 +2,7 @@
 #define DRACER_RACE_GPU_MESA_H
 #include "replay.h"
 #include "race_gpu_store.h"
+#include "race_api_trace.h"
 #include "race_startup_trace.h"
 /* NULL selects the last open attempt, including a failed attempt. */
 const RaceStartupTrace *race_gpu_mesa_startup_trace(const Gpu *);
@@ -26,6 +27,9 @@ bool race_gpu_mesa_prepare(bool perspective, uint64_t generation);
 bool race_gpu_mesa_release_generation(uint64_t generation);
 void race_gpu_mesa_diagnostics(Gpu *, bool enabled);
 void race_gpu_mesa_report_diagnostics(Gpu *, void (*emit)(const char *));
+/* Pure CPU snapshot/reset and deferred formatter; neither issues GL calls. */
+void race_gpu_mesa_take_diagnostics(Gpu *, RaceApiTrace *);
+void race_gpu_mesa_format_diagnostics(const RaceApiTrace *, void (*emit)(const char *));
 bool race_gpu_mesa_seed(Gpu *, const void *bytes);
 bool race_gpu_mesa_submit(Gpu *, const Job *, unsigned, const uint32_t *, size_t, const TileSchedule *);
 /* Submit one successfully preflighted native OT. Nothing remains queued across calls. */

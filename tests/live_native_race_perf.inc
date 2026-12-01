@@ -7,6 +7,7 @@ static double perf_seconds(void) {
     return (double)tick.QuadPart/(double)frequency.QuadPart;
 }
 static void verify_perf_windows(void) {
+    switch_race_perf_begin();
     uint32 *ot=psx_addr(0x1000,20);
     const uint32 words[]={0x04ffffffu,0xa0000000u,8u<<16,0x10001u,0x1234u};
     memcpy(ot,words,sizeof words);
@@ -20,20 +21,63 @@ static void verify_perf_windows(void) {
     DrawOTag(ot);
     PSX_RECT rect={0,8,16,16};
     assert(StoreImage(&rect,psx_addr(0x800c7488,512))==0);
+    perf_log[0]=0;
     assert(gpu_present());
+    assert(!strstr(perf_log,"Race startup"));
     assert(race_cpu_profile.calls[RACE_CPU_PREFLIGHT]==1);
     assert(race_cpu_profile.calls[RACE_CPU_SCANOUT]==1 && race_cpu_profile.calls[RACE_CPU_PRESENT]==1);
     perf_log[0]=0;
     switch_race_perf_report();
+    assert(!perf_log[0]); /* The actual report hook must not format or emit. */
+    assert(perf_count==2 && perf_samples[1].cpu.calls[RACE_CPU_SCANOUT]==1);
+    assert(perf_samples[1].gpu.store_reads-perf_samples[1].previous.store_reads==1);
+    assert(perf_samples[1].api.stats[RACE_API_STORE_READ][RACE_API_ReadPixels].count==1);
+    switch_race_perf_export();
+    assert(!perf_log[0]); /* Export is refused while GPU ownership exists. */
+    assert(race_gpu_previous.jobs==2 && race_gpu_previous.store_reads==1);
+    assert(race_gpu_previous.capture_ns && race_gpu_previous.restore_ns && race_gpu_previous.upload_ns && race_gpu_previous.compute_ns);
+    switch_live_race_gpu_shutdown();
+    assert(!strstr(perf_log,"Race perspective arity="));
+    perf_log[0]=0;
+    switch_race_perf_export();
     assert(strstr(perf_log,"scope-id=1 owner=gpu stock-latched=0 reason=none"));
     assert(strstr(perf_log,"upload=1"));
     assert(strstr(perf_log,"reads=1 bytes=512 footprint=0,8..16,24"));
     assert(strstr(perf_log,"cpu-read-max-us="));
     assert(strstr(perf_log,"Race scanout API CPU"));
-    assert(race_gpu_previous.jobs==2 && race_gpu_previous.store_reads==1);
-    assert(race_gpu_previous.capture_ns && race_gpu_previous.restore_ns && race_gpu_previous.upload_ns && race_gpu_previous.compute_ns);
-    switch_live_race_gpu_shutdown();
     assert(!race_gpu_previous.jobs && !race_gpu_previous.store_reads);
+    assert(!perf_count && !perf_tail && !deferred_startup_pending && !deferred_coverage_pending);
+    /* A second actual ownership scope has no stale windows or backend deltas. */
+    switch_live_race_gpu_scope(false);
+    switch_race_perf_begin();
+    switch_live_race_gpu_scope(true);
+    DrawOTag(ot); assert(live_race_gpu);
+    switch_race_perf_report();
+    assert(perf_count==1 && perf_samples[0].scope_id==2 && perf_samples[0].previous.jobs==0);
+    assert(perf_samples[0].gpu.jobs==1 && !perf_samples[0].gpu.store_reads);
+    switch_live_race_gpu_scope(false);
+    assert(perf_tail && perf_samples[RACE_PERF_CAPACITY].scope_id==2);
+    perf_log[0]=0; switch_race_perf_export();
+    assert(strstr(perf_log,"scope-id=2") && !strstr(perf_log,"scope-id=1"));
+    /* Overflow never formats, never changes resets/deltas; terminal slot survives. */
+    switch_race_perf_begin(); perf_log[0]=0;
+    for(unsigned i=0;i<RACE_PERF_CAPACITY+5;++i) {
+        switch_race_perf_add(RACE_CPU_TRACK,i+1);
+        switch_race_perf_report();
+    }
+    assert(!perf_log[0] && perf_count==RACE_PERF_CAPACITY && perf_dropped==5);
+    assert(perf_samples[0].cpu.us[RACE_CPU_TRACK]==1);
+    assert(perf_samples[RACE_PERF_CAPACITY-1].cpu.us[RACE_CPU_TRACK]==RACE_PERF_CAPACITY);
+    assert(!race_cpu_profile.calls[RACE_CPU_TRACK]);
+    switch_race_perf_add(RACE_CPU_TRACK,999); capture_race_perf(true);
+    assert(perf_tail && perf_samples[RACE_PERF_CAPACITY].cpu.us[RACE_CPU_TRACK]==999);
+    assert(perf_dropped==5);
+    switch_race_perf_begin(); assert(!perf_count && !perf_tail && !perf_dropped);
+    diagnostics_enabled=false;
+    switch_race_perf_add(RACE_CPU_TRACK,9); switch_race_perf_report();
+    assert(!perf_count && !perf_tail && !race_cpu_profile.calls[RACE_CPU_TRACK]);
+    switch_race_perf_export(); assert(!perf_log[0]);
+    diagnostics_enabled=true;
     puts("Actual hook CPU/backend windows: capture, upload/dispatch, STORE, scanout, presenter, reset passed");
 }
 #ifdef TEST_REAL_SCENE_PRODUCER
