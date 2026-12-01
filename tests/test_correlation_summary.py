@@ -69,6 +69,12 @@ int main(void) {
         assert(!correlation.count && lines<=32 && bytes<=8192);
         if(bytes>maximum_bytes)maximum_bytes=bytes;
     }
+    for(unsigned kind=0;kind<RACE_CORRELATION_KINDS;++kind) {
+        for(unsigned index=0;index<RACE_CORRELATION_CAPACITY;++index) correlation.events[index].kind=kind;
+        correlation.count=RACE_CORRELATION_CAPACITY;correlation.burst_counts[0]=8192;correlation.burst_counts[1]=2048;
+        lines=bytes=0;race_correlation_export();assert(lines<=32 && bytes<=8192);
+        if(bytes>maximum_bytes)maximum_bytes=bytes;
+    }
     /* Repeated export is silent; close flushes pending numeric zero polls. */
     lines=0;race_correlation_export();assert(!lines);
     race_correlation_begin(8);switch_race_correlation_update(100,0,0,0,0,1);
