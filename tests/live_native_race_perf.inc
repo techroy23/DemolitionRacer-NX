@@ -29,6 +29,7 @@ static void verify_perf_windows(void) {
     assert(strstr(perf_log,"upload=1"));
     assert(strstr(perf_log,"reads=1 bytes=512 footprint=0,8..16,24"));
     assert(strstr(perf_log,"cpu-read-max-us="));
+    assert(strstr(perf_log,"Race scanout API CPU"));
     assert(race_gpu_previous.jobs==2 && race_gpu_previous.store_reads==1);
     assert(race_gpu_previous.capture_ns && race_gpu_previous.restore_ns && race_gpu_previous.upload_ns && race_gpu_previous.compute_ns);
     switch_live_race_gpu_shutdown();

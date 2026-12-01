@@ -1,4 +1,5 @@
 #include "race_gpu_mesa.h"
+#include "race_api_trace.h"
 #include <EGL/egl.h>
 #include <GLES3/gl31.h>
 #include <stdio.h>
@@ -17,6 +18,8 @@ struct Gpu {
     EGLDisplay display;
     EGLContext context;
     GLuint program, buffers[BUFFER_COUNT];
+    struct PreparedProgram *prepared;
+    uint64_t generation;
     GLuint store_program, store_framebuffer, store_color, store_vao;
     GLint batch_configuration, store_rectangle, replay_viewport[4];
     GLuint scan_program, scan_fbo, scan_texture;
@@ -25,17 +28,13 @@ struct Gpu {
     bool seeded, failed, drained, perspective;
     RaceGpuMesaCounters counts;
     RaceStartupTrace startup;
+    RaceApiTrace api_trace;
     TileSchedule tiles; /* Reusable, zero-initialized mask scratch; not on the game stack. */
     uint32_t *boundary;
 };
 
 #define report(...) fprintf(stderr,__VA_ARGS__)
-static bool check_gl(const char *where) {
-    GLenum e=glGetError();
-    if (e==GL_NO_ERROR) return true;
-    report("Race GLES: %s: 0x%04x\n",where,(unsigned)e);
-    return false;
-}
+static bool check_gl(const char *where);
 static uint64_t now_ns(void) {
 #ifdef __SWITCH__
     return armTicksToNs(armGetSystemTick());
@@ -45,6 +44,26 @@ static uint64_t now_ns(void) {
     return (uint64_t)(ticks.QuadPart/frequency.QuadPart)*1000000000u +
         (uint64_t)(ticks.QuadPart%frequency.QuadPart)*1000000000u/frequency.QuadPart;
 #endif
+}
+
+/* Only active while scanout/STORE execute on the GL-owning thread. Disabled
+ * diagnostics take no per-API clocks and add no GL calls. */
+static RaceApiTrace *api_trace;
+static unsigned api_scope;
+static bool api_store;
+#define CPU_VOID(name,call) do { \
+    uint64_t t_=api_trace?now_ns():0; call; \
+    if(api_trace) race_api_record(api_trace,api_scope,RACE_API_##name,now_ns()-t_); \
+} while(0)
+#define CPU_VALUE(name,call) __extension__ ({ \
+    uint64_t t_=api_trace?now_ns():0; __typeof__(call) value_=(call); \
+    if(api_trace) { race_api_record(api_trace,api_scope,RACE_API_##name,now_ns()-t_); } value_; \
+})
+static bool check_gl(const char *where) {
+    GLenum e=CPU_VALUE(GetError,glGetError());
+    if (e==GL_NO_ERROR) return true;
+    report("Race GLES: %s: 0x%04x\n",where,(unsigned)e);
+    return false;
 }
 
 /* Only the GL-owning thread opens this backend. Wrappers time existing calls,
@@ -105,64 +124,67 @@ typedef struct {
 } SavedGraphicsState;
 
 static bool capture_graphics_state(SavedGraphicsState *s, bool perspective) {
+    api_scope=api_store?RACE_API_STORE_CAPTURE:RACE_API_CAPTURE;
     if (!check_gl("preexisting context error")) return false;
     GLboolean feedback=0;
-    glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);
+    CPU_VOID(GetBooleanv,glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback));
     if(feedback) return false;
-    glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING,&s->storage);
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING,&s->storage));
     s->indexed_count=perspective?4u:3u;
     for(unsigned i=0;i<s->indexed_count;++i) {
-        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING,i,&s->indexed[i].name);
-        glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_START,i,&s->indexed[i].offset);
-        glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_SIZE,i,&s->indexed[i].size);
+        CPU_VOID(GetIntegeri_v,glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING,i,&s->indexed[i].name));
+        CPU_VOID(GetInteger64i_v,glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_START,i,&s->indexed[i].offset));
+        CPU_VOID(GetInteger64i_v,glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_SIZE,i,&s->indexed[i].size));
     }
-    glGetIntegerv(GL_CURRENT_PROGRAM,&s->program);
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&s->vao);
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&s->read_fbo);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&s->draw_fbo);
-    glGetIntegerv(GL_RENDERBUFFER_BINDING,&s->renderbuffer);
-    glGetIntegerv(GL_TEXTURE_BINDING_2D,&s->texture); /* never change active unit */
-    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&s->pack);
-    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&s->copy_read);
-    glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&s->copy_write);
-    glGetIntegerv(GL_VIEWPORT,s->viewport);
-    glGetBooleanv(GL_COLOR_WRITEMASK,s->mask);
-    for(unsigned i=0;i<COUNT(pack_fields);++i) glGetIntegerv(pack_fields[i],&s->pack_state[i]);
-    for(unsigned i=0;i<COUNT(capabilities);++i) s->enabled[i]=glIsEnabled(capabilities[i]);
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_CURRENT_PROGRAM,&s->program));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&s->vao));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&s->read_fbo));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&s->draw_fbo));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_RENDERBUFFER_BINDING,&s->renderbuffer));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_TEXTURE_BINDING_2D,&s->texture)); /* never change active unit */
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&s->pack));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&s->copy_read));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&s->copy_write));
+    CPU_VOID(GetIntegerv,glGetIntegerv(GL_VIEWPORT,s->viewport));
+    CPU_VOID(GetBooleanv,glGetBooleanv(GL_COLOR_WRITEMASK,s->mask));
+    for(unsigned i=0;i<COUNT(pack_fields);++i) CPU_VOID(GetIntegerv,glGetIntegerv(pack_fields[i],&s->pack_state[i]));
+    for(unsigned i=0;i<COUNT(capabilities);++i) s->enabled[i]=CPU_VALUE(IsEnabled,glIsEnabled(capabilities[i]));
     return check_gl("capture context state");
 }
 static bool restore_graphics_state(const SavedGraphicsState *s) {
+    api_scope=api_store?RACE_API_STORE_RESTORE:RACE_API_RESTORE;
     for(unsigned i=0;i<s->indexed_count;++i) {
         StorageBinding b=s->indexed[i];
-        if(b.name && b.size>0) glBindBufferRange(GL_SHADER_STORAGE_BUFFER,i,b.name,b.offset,b.size);
-        else glBindBufferBase(GL_SHADER_STORAGE_BUFFER,i,b.name);
+        if(b.name && b.size>0) CPU_VOID(BindBufferRange,glBindBufferRange(GL_SHADER_STORAGE_BUFFER,i,b.name,b.offset,b.size));
+        else CPU_VOID(BindBufferBase,glBindBufferBase(GL_SHADER_STORAGE_BUFFER,i,b.name));
     }
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER,s->storage);
-    glUseProgram(s->program);
-    glBindVertexArray(s->vao);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,s->read_fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s->draw_fbo);
-    glBindRenderbuffer(GL_RENDERBUFFER,s->renderbuffer);
-    glBindTexture(GL_TEXTURE_2D,s->texture);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER,s->pack);
-    glBindBuffer(GL_COPY_READ_BUFFER,s->copy_read);
-    glBindBuffer(GL_COPY_WRITE_BUFFER,s->copy_write);
-    glViewport(s->viewport[0],s->viewport[1],s->viewport[2],s->viewport[3]);
-    glColorMask(s->mask[0],s->mask[1],s->mask[2],s->mask[3]);
-    for(unsigned i=0;i<COUNT(pack_fields);++i) glPixelStorei(pack_fields[i],s->pack_state[i]);
+    CPU_VOID(BindBuffer,glBindBuffer(GL_SHADER_STORAGE_BUFFER,s->storage));
+    CPU_VOID(UseProgram,glUseProgram(s->program));
+    CPU_VOID(BindVertexArray,glBindVertexArray(s->vao));
+    CPU_VOID(BindFramebuffer,glBindFramebuffer(GL_READ_FRAMEBUFFER,s->read_fbo));
+    CPU_VOID(BindFramebuffer,glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s->draw_fbo));
+    CPU_VOID(BindRenderbuffer,glBindRenderbuffer(GL_RENDERBUFFER,s->renderbuffer));
+    CPU_VOID(BindTexture,glBindTexture(GL_TEXTURE_2D,s->texture));
+    CPU_VOID(BindBuffer,glBindBuffer(GL_PIXEL_PACK_BUFFER,s->pack));
+    CPU_VOID(BindBuffer,glBindBuffer(GL_COPY_READ_BUFFER,s->copy_read));
+    CPU_VOID(BindBuffer,glBindBuffer(GL_COPY_WRITE_BUFFER,s->copy_write));
+    CPU_VOID(Viewport,glViewport(s->viewport[0],s->viewport[1],s->viewport[2],s->viewport[3]));
+    CPU_VOID(ColorMask,glColorMask(s->mask[0],s->mask[1],s->mask[2],s->mask[3]));
+    for(unsigned i=0;i<COUNT(pack_fields);++i) CPU_VOID(PixelStorei,glPixelStorei(pack_fields[i],s->pack_state[i]));
     for(unsigned i=0;i<COUNT(capabilities);++i) {
-        if(s->enabled[i]) glEnable(capabilities[i]); else glDisable(capabilities[i]);
+        if(s->enabled[i]) CPU_VOID(Enable,glEnable(capabilities[i])); else CPU_VOID(Disable,glDisable(capabilities[i]));
     }
     return check_gl("restore context state");
 }
 static void prepare_exact_draw(Gpu *gpu, GLuint framebuffer, int w, int h) {
-    for(unsigned i=0;i<COUNT(capabilities);++i) glDisable(capabilities[i]);
-    glColorMask(1,1,1,1);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,framebuffer);
-    glViewport(0,0,w,h);
-    glBindVertexArray(gpu->store_vao);
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,gpu->buffers[VRAM_BUFFER]);
-    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    api_scope=api_store?RACE_API_STORE_PREPARE:RACE_API_PREPARE;
+    for(unsigned i=0;i<COUNT(capabilities);++i) CPU_VOID(Disable,glDisable(capabilities[i]));
+    CPU_VOID(ColorMask,glColorMask(1,1,1,1));
+    CPU_VOID(BindFramebuffer,glBindFramebuffer(GL_DRAW_FRAMEBUFFER,framebuffer));
+    CPU_VOID(Viewport,glViewport(0,0,w,h));
+    CPU_VOID(BindVertexArray,glBindVertexArray(gpu->store_vao));
+    CPU_VOID(BindBufferBase,glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,gpu->buffers[VRAM_BUFFER]));
+    CPU_VOID(MemoryBarrier,glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT));
 }
 static bool context_current(const Gpu *gpu) {
     return gpu && eglGetCurrentDisplay()==gpu->display && eglGetCurrentContext()==gpu->context;
@@ -204,6 +226,80 @@ static GLuint link_program(GLenum stage,const char *source,const char *fragment)
     if(second) glDeleteShader(second);
     return program;
 }
+/* Only immutable generated source strings are keys: pointer identity is exact
+ * for this executable; no disk binaries or driver-cache assumptions. */
+typedef struct PreparedProgram {
+    uint64_t generation;
+    EGLDisplay display;
+    EGLContext context;
+    const char *source;
+    GLuint program;
+    GLint batch_configuration;
+    unsigned borrows;
+    enum { PROGRAM_EMPTY, PROGRAM_READY, PROGRAM_FAILED } state;
+} PreparedProgram;
+static PreparedProgram prepared_programs[2];
+
+static bool compute_capabilities(bool perspective) {
+    GLint major=0,minor=0,alignment=0,bindings=0,groups=0;
+    if (eglGetCurrentContext()==EGL_NO_CONTEXT) return false;
+    glGetIntegerv(GL_MAJOR_VERSION,&major); glGetIntegerv(GL_MINOR_VERSION,&minor);
+    if (major<3 || (major==3 && minor<1)) return false;
+    glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT,&alignment);
+    glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS,&bindings);
+    glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT,0,&groups);
+    const bool clean=check_gl("compute capabilities");
+    return alignment>0 && !(sizeof(Job)%(unsigned)alignment) && bindings>=(perspective?4:3) &&
+        groups>=(GLint)TILE_COUNT && clean;
+}
+static PreparedProgram *prepare_program(bool perspective,uint64_t generation) {
+    if (!generation || eglGetCurrentContext()==EGL_NO_CONTEXT) return NULL;
+    PreparedProgram *p=&prepared_programs[perspective?1:0];
+    const char *source=perspective?shader_source_perspective:shader_source;
+    const EGLContext context=eglGetCurrentContext();
+    const EGLDisplay display=eglGetCurrentDisplay();
+    if (p->generation!=generation || p->context!=context || p->display!=display || p->source!=source) {
+        if (p->borrows) return NULL;
+        /* A missed teardown or recycled EGL handle must never delete a foreign
+         * GLuint. Normal presenter teardown deletes before its context unbind. */
+        *p=(PreparedProgram){.generation=generation,.display=display,.context=context,.source=source};
+    }
+    const bool cache_miss=p->state==PROGRAM_EMPTY;
+    const uint64_t acquire_start=now_ns();
+    if (p->state==PROGRAM_EMPTY) {
+        p->state=PROGRAM_FAILED; /* every failure is bounded to this key */
+        if (compute_capabilities(perspective)) {
+            startup_role="raster-compute";
+            GLuint program=link_program(GL_COMPUTE_SHADER,source,NULL);
+            GLint location=program?glGetUniformLocation(program,"batchConfiguration"):-1;
+            bool clean=check_gl("prepare compute program");
+            if (program && location>=0 && clean) {
+                p->program=program; p->batch_configuration=location; p->state=PROGRAM_READY;
+            } else if (program) glDeleteProgram(program);
+        }
+    }
+    race_startup_span(&startup_open,"compute-cache",p->state!=PROGRAM_READY?"failed":cache_miss?"miss-inclusive":"hit",acquire_start,now_ns());
+    return p->state==PROGRAM_READY?p:NULL;
+}
+bool race_gpu_mesa_prepare(bool perspective,uint64_t generation) {
+    /* Separate warmup trace from race acquisition; no GL state mutation, seed,
+     * buffers, dispatch or native owner is created by preparation. */
+    startup_open=(RaceStartupTrace){0};
+    return prepare_program(perspective,generation)!=NULL;
+}
+bool race_gpu_mesa_release_generation(uint64_t generation) {
+    if (!generation) return true;
+    for(unsigned i=0;i<2;++i)
+        if (prepared_programs[i].generation==generation && prepared_programs[i].borrows) return false;
+    for(unsigned i=0;i<2;++i) {
+        PreparedProgram *p=&prepared_programs[i];
+        if (p->generation!=generation) continue;
+        if (p->program && eglGetCurrentDisplay()==p->display && eglGetCurrentContext()==p->context)
+            glDeleteProgram(p->program);
+        *p=(PreparedProgram){0};
+    }
+    return true;
+}
 void race_gpu_mesa_close(Gpu *gpu) {
     if (!gpu) return;
     if (context_current(gpu)) {
@@ -212,12 +308,13 @@ void race_gpu_mesa_close(Gpu *gpu) {
         glDeleteTextures(1,&gpu->scan_texture);
         glDeleteBuffers(BUFFER_COUNT,gpu->buffers);
         if(gpu->scan_program) glDeleteProgram(gpu->scan_program);
-        if(gpu->program) glDeleteProgram(gpu->program);
+        if(gpu->program && !gpu->prepared) glDeleteProgram(gpu->program);
     }
+    if(gpu->prepared) --gpu->prepared->borrows;
     free(gpu->boundary);
     free(gpu);
 }
-Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
+Gpu *race_gpu_mesa_open_generation(bool perspective,uint64_t generation) {
     startup_open=(RaceStartupTrace){0};
     uint64_t phase_start=now_ns();
     GLint major=0,minor=0,alignment=0,bindings=0,groups=0;
@@ -232,6 +329,7 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
     Gpu *gpu=calloc(1,sizeof(*gpu));
     if(!gpu) return NULL;
     gpu->perspective=perspective;
+    gpu->generation=generation;
     gpu->context=eglGetCurrentContext(); gpu->display=eglGetCurrentDisplay();
     race_startup_span(&startup_open,"backend","capabilities-allocation",phase_start,now_ns());
     phase_start=now_ns();
@@ -239,7 +337,18 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
     if (!begin_operation(gpu,&saved)) { free(gpu); return NULL; }
     race_startup_span(&startup_open,"backend","state-capture",phase_start,now_ns());
     startup_role="raster-compute";
-    gpu->program=link_program(GL_COMPUTE_SHADER,perspective?shader_source_perspective:shader_source,NULL);
+    if(generation) {
+        gpu->prepared=prepare_program(perspective,generation);
+        if(gpu->prepared) {
+            ++gpu->prepared->borrows;
+            gpu->program=gpu->prepared->program;
+            gpu->batch_configuration=gpu->prepared->batch_configuration;
+        }
+    } else {
+        gpu->program=link_program(GL_COMPUTE_SHADER,perspective?shader_source_perspective:shader_source,NULL);
+        gpu->batch_configuration=gpu->program?glGetUniformLocation(gpu->program,"batchConfiguration"):-1;
+    }
+    if(gpu->program) { glUseProgram(gpu->program); glUniform1i(gpu->batch_configuration,0); }
     startup_role="scanout";
     gpu->scan_program=link_program(GL_VERTEX_SHADER,store_vertex_source,perspective?scanout_source_perspective:scanout_source);
     startup_role="store";
@@ -258,7 +367,7 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
         }
         glGenFramebuffers(1,&gpu->scan_fbo);
         glGenTextures(1,&gpu->scan_texture);
-        gpu->batch_configuration=glGetUniformLocation(gpu->program,"batchConfiguration");
+        /* Cached uniforms are reset on every acquisition, above. */
         gpu->display_rect=glGetUniformLocation(gpu->scan_program,"displayRect");
         gpu->crop_origin=glGetUniformLocation(gpu->scan_program,"cropOrigin");
         gpu->display_offset=glGetUniformLocation(gpu->scan_program,"displayOffset");
@@ -276,6 +385,7 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
 const RaceStartupTrace *race_gpu_mesa_startup_trace(const Gpu *gpu) {
     return gpu ? &gpu->startup : &startup_open;
 }
+Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) { return race_gpu_mesa_open_generation(perspective,0); }
 Gpu *race_gpu_mesa_open_current(void) { return race_gpu_mesa_open_current_with_perspective(false); }
 bool race_gpu_mesa_seed(Gpu *gpu,const void *bytes) {
     SavedGraphicsState saved;
@@ -406,24 +516,32 @@ bool race_gpu_mesa_gather(void *opaque,unsigned x,unsigned y,unsigned w,unsigned
     Gpu *gpu=opaque;
     SavedGraphicsState saved;
     if(!gpu || !gpu->seeded || !padded || x>=1024 || y>=512 || !w || w>16 || !h || h>16 ||
-        h>512-y || !begin_operation(gpu,&saved)) return false;
+        h>512-y) return false;
+    api_store=true;
+    api_trace=gpu->api_trace.enabled?&gpu->api_trace:NULL;
+    if(!begin_operation(gpu,&saved)) {api_trace=NULL;return false;}
     const unsigned pairs=(w+1)/2;
     uint64_t start=now_ns();
     prepare_exact_draw(gpu,gpu->store_framebuffer,pairs,h);
-    glUseProgram(gpu->store_program);
-    glUniform3i(gpu->store_rectangle,x,y,w);
-    glDrawArrays(GL_TRIANGLES,0,3);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,gpu->store_framebuffer);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
-    for(unsigned i=0;i<COUNT(pack_fields);++i) glPixelStorei(pack_fields[i],i==0?1:0);
+    api_scope=RACE_API_STORE_DRAW;
+    CPU_VOID(UseProgram,glUseProgram(gpu->store_program));
+    CPU_VOID(Uniform3i,glUniform3i(gpu->store_rectangle,x,y,w));
+    CPU_VOID(DrawArrays,glDrawArrays(GL_TRIANGLES,0,3));
+    CPU_VOID(BindFramebuffer,glBindFramebuffer(GL_READ_FRAMEBUFFER,gpu->store_framebuffer));
+    CPU_VOID(BindBuffer,glBindBuffer(GL_PIXEL_PACK_BUFFER,0));
+    for(unsigned i=0;i<COUNT(pack_fields);++i) CPU_VOID(PixelStorei,glPixelStorei(pack_fields[i],i==0?1:0));
     bool ok=check_gl("STORE draw and pack setup");
     uint64_t read_start=now_ns();
     if(ok) {
-        glReadPixels(0,0,pairs,h,GL_RGBA_INTEGER,GL_UNSIGNED_BYTE,padded);
+        api_scope=RACE_API_STORE_READ;
+        CPU_VOID(ReadPixels,glReadPixels(0,0,pairs,h,GL_RGBA_INTEGER,GL_UNSIGNED_BYTE,padded));
+        api_scope=RACE_API_STORE_ERROR;
         ok=check_gl("STORE read pixels");
     }
     uint64_t restore_start=now_ns();
-    if(!end_operation(gpu,&saved,ok)) return false;
+    bool restored=end_operation(gpu,&saved,ok);
+    api_trace=NULL;
+    if(!restored) return false;
     ++gpu->counts.store_reads; gpu->counts.store_bytes+=w*h*2u;
     gpu->counts.store_submit_ns+=read_start-start; gpu->counts.store_wait_ns+=restore_start-read_start;
     gpu->counts.store_restore_ns+=now_ns()-restore_start;
@@ -433,35 +551,51 @@ unsigned race_gpu_mesa_scanout(Gpu *gpu,int x,int y,int w,int h,int cx,int cy,in
     SavedGraphicsState saved;
     if(!gpu || !gpu->seeded || x<0 || x>=1024 || y<0 || y>=512 || w<=0 || w>1024-x || h<=0 || h>512-y ||
         cx<0 || cx>=w || cy<0 || cy>=h || cw<=0 || cw>w-cx || ch<=0 || ch>h-cy ||
-        dx < -1024 || dx > 1024 || dy < -512 || dy > 512 || !begin_operation(gpu,&saved)) return 0;
+        dx < -1024 || dx > 1024 || dy < -512 || dy > 512) return 0;
+    RaceApiTrace *trace=&gpu->api_trace;
+    ++trace->sequence; trace->generation=gpu->generation;
+    trace->width=cw; trace->height=ch;
+    trace->resized=gpu->scan_width!=cw || gpu->scan_height!=ch;
+    trace->store_delta=gpu->counts.store_reads-trace->store_previous;
+    trace->store_previous=gpu->counts.store_reads;
+    api_store=false;
+    api_trace=trace->enabled?trace:NULL;
+    if(!begin_operation(gpu,&saved)) {api_trace=NULL;return 0;}
     uint64_t start=now_ns();
     prepare_exact_draw(gpu,gpu->scan_fbo,cw,ch);
+    api_scope=RACE_API_ALLOCATE;
     if(gpu->scan_width!=cw || gpu->scan_height!=ch) {
         /* TexStorage is immutable; replace the allocation via TexImage with no client data.
          * The pack/unpack bindings are independent, and a null pointer is data when unpack is bound. */
-        GLint unpack=0; glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
-        glBindTexture(GL_TEXTURE_2D,gpu->scan_texture);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,cw,ch,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpu->scan_texture,0);
+        GLint unpack=0; CPU_VOID(GetIntegerv,glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack));
+        CPU_VOID(BindBuffer,glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0));
+        CPU_VOID(BindTexture,glBindTexture(GL_TEXTURE_2D,gpu->scan_texture));
+        CPU_VOID(TexImage2D,glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,cw,ch,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL));
+        CPU_VOID(BindBuffer,glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack));
+        CPU_VOID(TexParameteri,glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST));
+        CPU_VOID(TexParameteri,glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST));
+        CPU_VOID(TexParameteri,glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE));
+        CPU_VOID(TexParameteri,glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE));
+        CPU_VOID(FramebufferTexture2D,glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gpu->scan_texture,0));
         gpu->scan_width=cw; gpu->scan_height=ch;
     }
-    bool ok=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    api_scope=RACE_API_CHECK;
+    bool ok=CPU_VALUE(CheckFramebufferStatus,glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER))==GL_FRAMEBUFFER_COMPLETE;
     if(ok) {
-        glUseProgram(gpu->scan_program);
-        if(gpu->perspective) glBindBufferBase(GL_SHADER_STORAGE_BUFFER,3,gpu->buffers[DISPLAY_OVERRIDE_BUFFER]);
-        glUniform4i(gpu->display_rect,x,y,w,h);
-        glUniform2i(gpu->crop_origin,cx,cy);
-        glUniform2i(gpu->display_offset,dx,dy);
-        glDrawArrays(GL_TRIANGLES,0,3);
+        api_scope=RACE_API_SETUP;
+        CPU_VOID(UseProgram,glUseProgram(gpu->scan_program));
+        if(gpu->perspective) CPU_VOID(BindBufferBase,glBindBufferBase(GL_SHADER_STORAGE_BUFFER,3,gpu->buffers[DISPLAY_OVERRIDE_BUFFER]));
+        CPU_VOID(Uniform4i,glUniform4i(gpu->display_rect,x,y,w,h));
+        CPU_VOID(Uniform2i,glUniform2i(gpu->crop_origin,cx,cy));
+        CPU_VOID(Uniform2i,glUniform2i(gpu->display_offset,dx,dy));
+        api_scope=RACE_API_DRAW;
+        CPU_VOID(DrawArrays,glDrawArrays(GL_TRIANGLES,0,3));
     }
+    api_scope=RACE_API_CHECK;
     bool clean=check_gl("VRAM scanout");
-    if(!end_operation(gpu,&saved,ok && clean)) return 0;
+    bool restored=end_operation(gpu,&saved,ok && clean);
+    api_trace=NULL;
+    if(!restored) return 0;
     ++gpu->counts.scanouts; gpu->counts.scanout_submit_ns+=now_ns()-start;
     return gpu->scan_texture;
 }
@@ -490,5 +624,41 @@ const uint32_t *race_gpu_mesa_stage_boundary(Gpu *gpu) {
     if(!end_operation(gpu,&saved,ok)) return NULL;
     gpu->counts.boundary_bytes=VRAM_BYTES;
     return gpu->boundary;
+}
+void race_gpu_mesa_diagnostics(Gpu *gpu,bool enabled) {
+    if(gpu) gpu->api_trace.enabled=enabled;
+}
+void race_gpu_mesa_report_diagnostics(Gpu *gpu,void (*emit)(const char *)) {
+    if(!gpu || !emit || !gpu->api_trace.enabled) return;
+    RaceApiTrace *t=&gpu->api_trace;
+#define API_NAME(n) "gl" #n,
+    static const char *const names[]={RACE_API_LIST(API_NAME)};
+#undef API_NAME
+    static const char *const scopes[]={"capture","prepare","allocate","setup","draw","check","restore",
+        "store-draw","store-read","store-error","store-capture","store-prepare","store-restore"};
+    char line[1024];
+    snprintf(line,sizeof line,"Race scanout API CPU: generation=%llu sequence=%llu slow=%u overflow=%llu threshold-us=1000 (CPU elapsed only, not GPU execution; STORE scopes separate)",
+        (unsigned long long)t->generation,(unsigned long long)t->sequence,t->slow_count,(unsigned long long)t->overflow);
+    emit(line);
+    for(unsigned scope=0;scope<RACE_API_SCOPES;++scope) {
+        size_t used=0;
+        for(unsigned api=0;api<RACE_API_COUNT;++api) {
+            RaceApiStat s=t->stats[scope][api];
+            if(!s.count) continue;
+            if(!used) used=(size_t)snprintf(line,sizeof line,"Race API CPU %s count/sum-us/max-us:",scopes[scope]);
+            if(sizeof line-used<130) {emit(line); used=(size_t)snprintf(line,sizeof line,"Race API CPU %s continued:",scopes[scope]);}
+            used+=(size_t)snprintf(line+used,sizeof line-used," %s=%llu/%llu/%llu",names[api],
+                (unsigned long long)s.count,(unsigned long long)(s.ns/1000),(unsigned long long)(s.max_ns/1000));
+        }
+        if(used) emit(line);
+    }
+    for(unsigned i=0;i<t->slow_count;++i) {
+        RaceApiSlow e=t->slow[i];
+        snprintf(line,sizeof line,"Race API slow CPU: sequence=%llu generation=%llu size=%ux%u resized=%u store-delta=%llu scope=%s api=%s cpu-us=%llu",
+            (unsigned long long)e.sequence,(unsigned long long)e.generation,e.width,e.height,(unsigned)e.resized,
+            (unsigned long long)e.store_delta,scopes[e.scope],names[e.api],(unsigned long long)(e.ns/1000));
+        emit(line);
+    }
+    memset(t->stats,0,sizeof t->stats); t->slow_count=0; t->overflow=0;
 }
 RaceGpuMesaCounters race_gpu_mesa_counters(const Gpu *gpu) { return gpu->counts; }

@@ -13,6 +13,7 @@
 #include "docked_presenter.h"
 #include "game_exit.h"
 #include "race_startup_trace.h"
+#include "race_gpu_mesa.h"
 
 #define XPORT_NO_PSYQ_CRITICAL_SECTION
 #include "psx_spu.h"
@@ -907,6 +908,8 @@ bool switch_live_race_perspective_permitted(void)
     return switch_live_race_gpu_permitted();
 }
 
+bool switch_live_race_gpu_diagnostics(void) { return diagnostic_log && diagnostic_threshold>=DIAGNOSTICS_DEBUG; }
+
 void switch_live_race_gpu_debug(const char *message)
 {
     switch_log(DIAGNOSTICS_DEBUG, "%s", message);
@@ -1616,6 +1619,20 @@ static void show_startup_splash(void)
 splash_submitted:
     switch_log(DIAGNOSTICS_INFO, "Launcher splash submitted for 5000 ms");
     const uint64 splash_deadline = xport_timer_get() + 5000000;
+    if (gpu_active && !xport_is_headless()) {
+        pump_applet(); /* may unwind, but never while temporary GL resources exist */
+        const uint64 generation = docked_presenter_context_generation();
+        if (generation) {
+            const uint64 prepare_start = xport_timer_get();
+            /* Shipped variant is perspective, independent of race eligibility
+             * (which is intentionally false in the launcher). Link only. */
+            const bool prepared = race_gpu_mesa_prepare(true,generation);
+            switch_log(DIAGNOSTICS_INFO,"Race compute splash prepare: generation=%llu perspective=1 ready=%u cpu-us=%llu (blocking link only; no live ownership)",
+                (unsigned long long)generation,(unsigned)prepared,
+                (unsigned long long)(xport_timer_get()-prepare_start));
+        }
+        pump_applet(); /* resources restored before handling quit/HOME */
+    }
     while (xport_timer_get() < splash_deadline)
     {
         pump_applet();

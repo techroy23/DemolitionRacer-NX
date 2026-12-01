@@ -27,7 +27,8 @@ static bool perspective_requested;
 bool switch_live_race_perspective_permitted(void) { return perspective_requested; }
 
 bool switch_live_race_gpu_permitted(void) { return permitted; }
-static char perf_log[4096];
+bool switch_live_race_gpu_diagnostics(void) { return true; }
+static char perf_log[65536];
 void switch_live_race_gpu_debug(const char *message) {
     fprintf(stderr,"DEBUG %s\n",message);
     size_t used=strlen(perf_log);
@@ -652,6 +653,12 @@ int main(int argc,char **argv){
     EGLSurface surf=eglCreatePbufferSurface(d,cfg,surf_attrs);
     assert(eglMakeCurrent(d,surf,surf,ctx));
     printf("Host GLES: %s / %s\n",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+    const bool prewarm=argc==2 && !strcmp(argv[1],"--prewarm");
+    if(prewarm) {
+        assert(race_gpu_mesa_prepare(false,42));
+        assert(!live_race_gpu && !live_race_armed && !live_race_latched);
+        argc=1; /* execute the real stock-to-race lifecycle below */
+    }
     if(argc==2 && !strcmp(argv[1],"--perf-windows")) { verify_perf_windows(); return 0; }
     if(argc==2 && !strcmp(argv[1],"--sidecar")) { verify_sidecar_lifetime(); return 0; }
 #ifdef TEST_REAL_SCENE_PRODUCER
@@ -700,14 +707,14 @@ int main(int argc,char **argv){
         link+=!strcmp(init->spans[i].phase,"link");
         link_status+=!strcmp(init->spans[i].phase,"link-status");
     }
-    assert(compile==5 && compile_status==5 && link==3 && link_status==3 && !init->dropped);
-    assert(init->count==21);
+    assert(compile==(prewarm?4u:5u) && compile_status==compile && link==(prewarm?2u:3u) && link_status==link && !init->dropped);
+    assert(init->count==(prewarm?18u:22u));
     const char *roles[]={"raster-compute","scanout-vertex","scanout-fragment","store-vertex","store-fragment"};
     for(unsigned role=0;role<5;++role) {
         unsigned found=0;
         for(unsigned i=0;i<init->count;++i)
             found+=!strcmp(init->spans[i].phase,"compile") && !strcmp(init->spans[i].role,roles[role]);
-        assert(found==1);
+        assert(found==((prewarm && role==0)?0u:1u));
     }
     const RaceStartupMarker order[]={RACE_START_SCOPE,RACE_START_ELIGIBLE,RACE_START_PREFLIGHT_END,
         RACE_START_OPEN_BEGIN,RACE_START_OPEN_END,RACE_START_SEED_END,RACE_START_ACTIVE,
@@ -737,6 +744,12 @@ int main(int argc,char **argv){
     DrawOTag(ot);
     assert(live_race_gpu && race_gpu_mesa_counters(live_race_gpu).jobs==1);
     assert(gpu_present()==1 && scanouts==2);
+    /* Repeated races must not relink the expensive raster program. */
+    init=race_gpu_mesa_startup_trace(live_race_gpu);
+    unsigned raster_links=0;
+    for(unsigned i=0;i<init->count;++i)
+        raster_links+=!strcmp(init->spans[i].role,"raster-compute") && !strcmp(init->spans[i].phase,"link");
+    assert(raster_links==0);
     assert(live_race_startup_reported && (live_race_startup.seen & (UINT64_C(1)<<RACE_START_ACCEPTED)));
     switch_live_race_gpu_before_stock_present();
     assert(!live_race_gpu && live_race_latched);

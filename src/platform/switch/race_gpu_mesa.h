@@ -18,6 +18,14 @@ typedef struct {
 } RaceGpuMesaCounters;
 Gpu *race_gpu_mesa_open_current(void);
 Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective);
+/* Generation zero retains uncached ownership for non-presenter callers. */
+Gpu *race_gpu_mesa_open_generation(bool perspective, uint64_t generation);
+bool race_gpu_mesa_prepare(bool perspective, uint64_t generation);
+/* Called before EGL unbind/destruction even when presenter readiness is lost.
+ * Returns false for an outstanding race borrow; caller must not destroy EGL. */
+bool race_gpu_mesa_release_generation(uint64_t generation);
+void race_gpu_mesa_diagnostics(Gpu *, bool enabled);
+void race_gpu_mesa_report_diagnostics(Gpu *, void (*emit)(const char *));
 bool race_gpu_mesa_seed(Gpu *, const void *bytes);
 bool race_gpu_mesa_submit(Gpu *, const Job *, unsigned, const uint32_t *, size_t, const TileSchedule *);
 /* Submit one successfully preflighted native OT. Nothing remains queued across calls. */

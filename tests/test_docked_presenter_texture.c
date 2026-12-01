@@ -6,8 +6,17 @@
 #include "docked_presenter.h"
 #include "race_gpu_mesa.h"
 
-static unsigned uploads, swaps;
-static bool inject_swap_failure;
+static unsigned uploads, swaps, cache_releases;
+static uint64_t expected_release;
+static bool release_cache(uint64_t generation) {
+    if(generation) {
+        assert(generation==expected_release);
+        assert(eglGetCurrentContext()!=EGL_NO_CONTEXT); /* before unbind */
+        ++cache_releases;
+    }
+    return race_gpu_mesa_release_generation(generation);
+}
+static bool inject_swap_failure, inject_context_failure;
 static EGLDisplay test_display(EGLNativeDisplayType ignored)
 {
     (void)ignored;
@@ -35,7 +44,7 @@ static EGLContext test_create_context(EGLDisplay d, EGLConfig config, EGLContext
 {
     assert(attrs[0] == EGL_CONTEXT_CLIENT_VERSION && attrs[1] == 3);
     const EGLint compute_attrs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 1, EGL_NONE};
-    return eglCreateContext(d, config, shared, compute_attrs);
+    return inject_context_failure?EGL_NO_CONTEXT:eglCreateContext(d, config, shared, compute_attrs);
 }
 static EGLSurface test_surface(EGLDisplay d, EGLConfig cfg, EGLNativeWindowType native, const EGLint *unused)
 {
@@ -59,7 +68,9 @@ static EGLBoolean test_swap(EGLDisplay d, EGLSurface s)
 #define glTexImage2D(...) (++uploads, glTexImage2D(__VA_ARGS__))
 #define glTexSubImage2D(...) (++uploads, glTexSubImage2D(__VA_ARGS__))
 #define glReadPixels(...) forbidden_presenter_readback(__VA_ARGS__)
+#define race_gpu_mesa_release_generation release_cache
 #include "../src/platform/switch/docked_presenter.c"
+#undef race_gpu_mesa_release_generation
 #undef glTexImage2D
 #undef glTexSubImage2D
 #undef glReadPixels
@@ -88,7 +99,8 @@ static void exercise_race_scanout(FramebufferSource crop, FramebufferViewport v)
     packed_vram[264 * 1024 + 4] = 0x03e0;
     packed_vram[265 * 1024 + 4] = 0x7fff;
     const uint64_t generation = docked_presenter_context_generation();
-    Gpu *gpu = race_gpu_mesa_open_current();
+    assert(race_gpu_mesa_prepare(false,generation));
+    Gpu *gpu = race_gpu_mesa_open_generation(false,generation);
     assert(gpu && race_gpu_mesa_seed(gpu, packed_vram));
     const unsigned before = uploads;
     for (int bank = 0; bank < 2; ++bank) {
@@ -184,12 +196,23 @@ static void run_case(int width, int height)
     inject_swap_failure = false;
     glDeleteTextures(1, &texture);
     glDeleteFramebuffers(1, &fbo);
+    expected_release=frame.context_generation;
+    const unsigned releases_before=cache_releases;
     docked_presenter_close();
+    assert(cache_releases==releases_before+1);
+    docked_presenter_close();
+    assert(cache_releases==releases_before+1);
     test_window.slots_configured = 0;
     assert(!docked_presenter_context_generation());
 }
 int main(void)
 {
+    (void)release_cache; /* also compile the pre-hook RED fixture */
+    inject_context_failure=true;
+    assert(!docked_presenter_init(NULL,1280,720,0,fixture_log,NULL));
+    assert(!docked_presenter_context_generation());
+    docked_presenter_close(); docked_presenter_close();
+    inject_context_failure=false;
     run_case(1920,1080);
     run_case(1280,720);
     puts("Production docked presenter: borrowed texture viewport, orientation, filtering, overlay and rejection passed; actual scanout at rows 8 and 264");

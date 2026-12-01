@@ -8,6 +8,7 @@ extern bool switch_live_race_gpu_permitted(void);
 extern bool switch_live_race_perspective_permitted(void);
 extern void switch_live_race_gpu_log(const char *);
 extern void switch_live_race_gpu_debug(const char *);
+extern bool switch_live_race_gpu_diagnostics(void);
 extern _Noreturn void switch_abort_game(const char *);
 extern DockedPresenterResult switch_present_race_texture(const DockedPresenterBorrowedTexture *, int32_t, int32_t, FramebufferSource);
 
@@ -112,6 +113,7 @@ void switch_race_perf_report(void) {
 #undef PERF_DELTA
 #undef PERF_US
     switch_live_race_gpu_debug(line);
+    race_gpu_mesa_report_diagnostics(live_race_gpu,switch_live_race_gpu_debug);
     race_gpu_previous=c;
 }
 
@@ -443,8 +445,9 @@ static bool live_race_draw_ot(uint32 *ordering_table)
         live_race_generation = docked_presenter_context_generation();
         if (!live_race_generation) return false;
         switch_race_startup_mark(RACE_START_OPEN_BEGIN);
-        live_race_gpu = race_gpu_mesa_open_current_with_perspective(perspective);
+        live_race_gpu = race_gpu_mesa_open_generation(perspective,live_race_generation);
         switch_race_startup_mark(RACE_START_OPEN_END);
+        race_gpu_mesa_diagnostics(live_race_gpu,switch_live_race_gpu_diagnostics());
         const bool seeded=live_race_gpu && race_gpu_mesa_seed(live_race_gpu, VRAM);
         switch_race_startup_mark(RACE_START_SEED_END);
         if (!seeded) {

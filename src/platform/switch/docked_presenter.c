@@ -63,6 +63,8 @@ bool docked_presenter_frame_layout(int32_t drawable_width, int32_t drawable_heig
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <stdlib.h>
+#include "race_gpu_mesa.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -121,6 +123,12 @@ void docked_presenter_close(void)
 {
     if (presenter.egl_initialized)
     {
+        /* Readiness can be false after a failed swap; use the stored identity,
+         * not the public ready/current generation getter. Release before unbind. */
+        if (!race_gpu_mesa_release_generation(presenter.context_generation)) {
+            log_message("GPU presenter: active compute borrow at context destruction");
+            abort(); /* never silently destroy an authoritative owner */
+        }
         // Destroying the private context also releases all its GL objects.
         if (presenter.context != EGL_NO_CONTEXT && eglGetCurrentContext() == presenter.context &&
             !eglMakeCurrent(presenter.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))

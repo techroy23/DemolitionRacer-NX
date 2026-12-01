@@ -35,6 +35,7 @@ fi
 for backend in 0x320D 0x3450; do
     echo "Generated native hook fixture: ANGLE $backend"
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe
+    DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --prewarm
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --hazards
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --sidecar
     DRACER_ANGLE_BACKEND=$backend ./_build/test_live_native_race_gpu_hooks.exe --perf-windows

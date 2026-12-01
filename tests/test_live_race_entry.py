@@ -32,6 +32,8 @@ typedef unsigned uint32;
 static unsigned racer_count, split_screen, demo, replay;
 static bool armed, video_initialized, gpu_active, headless, race_display_active;
 static DiagnosticSettings game_settings;
+static FILE *diagnostic_log;
+static DiagnosticLevel diagnostic_threshold;
 /* No marker files present at launch (old policy inputs). */
 static const bool live_native_race_gpu_requested = false, live_race_perspective_requested = false;
 ''' + permission_checks + '''
