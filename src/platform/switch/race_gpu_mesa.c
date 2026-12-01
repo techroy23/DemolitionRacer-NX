@@ -24,6 +24,7 @@ struct Gpu {
     int scan_width, scan_height;
     bool seeded, failed, drained, perspective;
     RaceGpuMesaCounters counts;
+    RaceStartupTrace startup;
     TileSchedule tiles; /* Reusable, zero-initialized mask scratch; not on the game stack. */
     uint32_t *boundary;
 };
@@ -45,6 +46,40 @@ static uint64_t now_ns(void) {
         (uint64_t)(ticks.QuadPart%frequency.QuadPart)*1000000000u/frequency.QuadPart;
 #endif
 }
+
+/* Only the GL-owning thread opens this backend. Wrappers time existing calls,
+ * including shared STORE helpers, without inserting any GL operation. */
+static RaceStartupTrace startup_open;
+static const char *startup_role="store";
+static const char *startup_shader_role;
+static GLuint startup_create_shader(GLenum stage) {
+    startup_shader_role=stage==GL_COMPUTE_SHADER ? "raster-compute" :
+        (!strcmp(startup_role,"scanout") ?
+            (stage==GL_VERTEX_SHADER ? "scanout-vertex" : "scanout-fragment") :
+            (stage==GL_VERTEX_SHADER ? "store-vertex" : "store-fragment"));
+    return glCreateShader(stage);
+}
+static void startup_compile(GLuint shader) {
+    uint64_t start=now_ns(); glCompileShader(shader);
+    race_startup_span(&startup_open,startup_shader_role,"compile",start,now_ns());
+}
+static void startup_shader_status(GLuint shader,GLenum name,GLint *value) {
+    uint64_t start=now_ns(); glGetShaderiv(shader,name,value);
+    race_startup_span(&startup_open,startup_shader_role,"compile-status",start,now_ns());
+}
+static void startup_link(GLuint program) {
+    uint64_t start=now_ns(); glLinkProgram(program);
+    race_startup_span(&startup_open,startup_role,"link",start,now_ns());
+}
+static void startup_program_status(GLuint program,GLenum name,GLint *value) {
+    uint64_t start=now_ns(); glGetProgramiv(program,name,value);
+    race_startup_span(&startup_open,startup_role,"link-status",start,now_ns());
+}
+#define glCreateShader startup_create_shader
+#define glCompileShader startup_compile
+#define glGetShaderiv startup_shader_status
+#define glLinkProgram startup_link
+#define glGetProgramiv startup_program_status
 
 /* This include provides the same integer FBO and shader as the OLED replay.
  * Its standalone draw/restore function is not used in a borrowed context. */
@@ -183,6 +218,8 @@ void race_gpu_mesa_close(Gpu *gpu) {
     free(gpu);
 }
 Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
+    startup_open=(RaceStartupTrace){0};
+    uint64_t phase_start=now_ns();
     GLint major=0,minor=0,alignment=0,bindings=0,groups=0;
     if (eglGetCurrentContext()==EGL_NO_CONTEXT) return NULL;
     glGetIntegerv(GL_MAJOR_VERSION,&major); glGetIntegerv(GL_MINOR_VERSION,&minor);
@@ -196,11 +233,20 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
     if(!gpu) return NULL;
     gpu->perspective=perspective;
     gpu->context=eglGetCurrentContext(); gpu->display=eglGetCurrentDisplay();
+    race_startup_span(&startup_open,"backend","capabilities-allocation",phase_start,now_ns());
+    phase_start=now_ns();
     SavedGraphicsState saved;
     if (!begin_operation(gpu,&saved)) { free(gpu); return NULL; }
+    race_startup_span(&startup_open,"backend","state-capture",phase_start,now_ns());
+    startup_role="raster-compute";
     gpu->program=link_program(GL_COMPUTE_SHADER,perspective?shader_source_perspective:shader_source,NULL);
+    startup_role="scanout";
     gpu->scan_program=link_program(GL_VERTEX_SHADER,store_vertex_source,perspective?scanout_source_perspective:scanout_source);
+    startup_role="store";
+    phase_start=now_ns();
     bool ok=gpu->program && gpu->scan_program && open_store_fbo(gpu);
+    race_startup_span(&startup_open,"backend","store-setup-inclusive",phase_start,now_ns());
+    phase_start=now_ns();
     if(ok) {
         glGenBuffers(perspective?BUFFER_COUNT:DISPLAY_OVERRIDE_BUFFER,gpu->buffers);
         if(perspective) {
@@ -219,8 +265,16 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective) {
         ok=check_gl("create race resources") && gpu->batch_configuration>=0 && gpu->display_rect>=0 &&
             gpu->crop_origin>=0 && gpu->display_offset>=0;
     }
-    if(!end_operation(gpu,&saved,ok)) { race_gpu_mesa_close(gpu); return NULL; }
+    race_startup_span(&startup_open,"backend","buffers-uniforms",phase_start,now_ns());
+    phase_start=now_ns();
+    bool restored=end_operation(gpu,&saved,ok);
+    race_startup_span(&startup_open,"backend","state-restore",phase_start,now_ns());
+    if(!restored) { race_gpu_mesa_close(gpu); return NULL; }
+    gpu->startup=startup_open;
     return gpu;
+}
+const RaceStartupTrace *race_gpu_mesa_startup_trace(const Gpu *gpu) {
+    return gpu ? &gpu->startup : &startup_open;
 }
 Gpu *race_gpu_mesa_open_current(void) { return race_gpu_mesa_open_current_with_perspective(false); }
 bool race_gpu_mesa_seed(Gpu *gpu,const void *bytes) {

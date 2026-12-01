@@ -691,6 +691,32 @@ int main(int argc,char **argv){
     uint32 *result=psx_addr(0x800c7488,512);
     assert(StoreImage(&rect,result)==0 && result[0]==0xffffu);
     assert(gpu_present()==1 && scanouts==1 && !stock_uploads);
+    assert(live_race_startup_reported);
+    const RaceStartupTrace *init=race_gpu_mesa_startup_trace(live_race_gpu);
+    unsigned compile=0, compile_status=0, link=0, link_status=0;
+    for(unsigned i=0;i<init->count;++i) {
+        compile+=!strcmp(init->spans[i].phase,"compile");
+        compile_status+=!strcmp(init->spans[i].phase,"compile-status");
+        link+=!strcmp(init->spans[i].phase,"link");
+        link_status+=!strcmp(init->spans[i].phase,"link-status");
+    }
+    assert(compile==5 && compile_status==5 && link==3 && link_status==3 && !init->dropped);
+    assert(init->count==21);
+    const char *roles[]={"raster-compute","scanout-vertex","scanout-fragment","store-vertex","store-fragment"};
+    for(unsigned role=0;role<5;++role) {
+        unsigned found=0;
+        for(unsigned i=0;i<init->count;++i)
+            found+=!strcmp(init->spans[i].phase,"compile") && !strcmp(init->spans[i].role,roles[role]);
+        assert(found==1);
+    }
+    const RaceStartupMarker order[]={RACE_START_SCOPE,RACE_START_ELIGIBLE,RACE_START_PREFLIGHT_END,
+        RACE_START_OPEN_BEGIN,RACE_START_OPEN_END,RACE_START_SEED_END,RACE_START_ACTIVE,
+        RACE_START_SUBMIT_END,RACE_START_SCAN_BEGIN,RACE_START_SCAN_END,RACE_START_PRESENT_BEGIN,RACE_START_ACCEPTED};
+    for(unsigned i=0;i<sizeof order/sizeof *order;++i) {
+        assert(live_race_startup.seen & (UINT64_C(1)<<order[i]));
+        if(i) assert(live_race_startup.marks[order[i-1]]<=live_race_startup.marks[order[i]]);
+    }
+    assert(live_race_startup.seen & (UINT64_C(1)<<RACE_START_ACCEPTED));
     if (!setjmp(stopped)) {
         ot[0]=0x04002000u; ot[4]=0x3333u;
         tail[0]=0x03ffffffu;tail[1]=0x40000000u;tail[2]=0;tail[3]=1;
@@ -707,9 +733,11 @@ int main(int argc,char **argv){
     memcpy(ot,packet,sizeof packet);
     switch_live_race_gpu_scope(true);
     assert(live_race_armed && !live_race_latched);
+    assert(!live_race_startup_reported && live_race_startup.seen==(UINT64_C(1)<<RACE_START_SCOPE));
     DrawOTag(ot);
     assert(live_race_gpu && race_gpu_mesa_counters(live_race_gpu).jobs==1);
     assert(gpu_present()==1 && scanouts==2);
+    assert(live_race_startup_reported && (live_race_startup.seen & (UINT64_C(1)<<RACE_START_ACCEPTED)));
     switch_live_race_gpu_before_stock_present();
     assert(!live_race_gpu && live_race_latched);
     /* A redundant true cannot clear a mid-race safety latch. */
@@ -723,7 +751,22 @@ int main(int argc,char **argv){
     DrawOTag(ot);
     assert(live_race_gpu);
     switch_live_race_gpu_scope(false);
-    puts("Lifecycle: second and third solo race rearmed, mid-race stock latch preserved");
+    /* Open failure reports once without claiming GPU ownership, and next scope
+     * must start fresh. No GL calls can run with no current context. */
+    switch_live_race_gpu_scope(true);
+    assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));
+    DrawOTag(ot);
+    assert(!live_race_gpu && live_race_latched && live_race_startup_reported);
+    assert(!(live_race_startup.seen & (UINT64_C(1)<<RACE_START_ACTIVE)));
+    assert(race_gpu_mesa_startup_trace(NULL)->count==0);
+    assert(eglMakeCurrent(d,surf,surf,ctx));
+    switch_live_race_gpu_scope(false);
+    switch_live_race_gpu_scope(true);
+    assert(!live_race_startup_reported);
+    DrawOTag(ot);
+    assert(live_race_gpu && gpu_present()==1 && live_race_startup_reported);
+    switch_live_race_gpu_scope(false);
+    puts("Lifecycle: repeated races and failed open reset traces, mid-race stock latch preserved");
     puts("Generated native hooks: default stock, exact STORE, GPU-only scanout, late rejection, exact stock handoff passed");
     return 0;
 }

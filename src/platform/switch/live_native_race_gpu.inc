@@ -15,6 +15,36 @@ static Gpu *live_race_gpu;
 static uint64_t live_race_generation;
 static bool live_race_armed, live_race_latched;
 static uint64_t live_race_scope_id;
+static RaceStartupTrace live_race_startup;
+static bool live_race_startup_reported;
+void switch_race_startup_mark(RaceStartupMarker marker) {
+    if (live_race_armed && !live_race_startup_reported)
+        race_startup_mark(&live_race_startup,(unsigned)marker,xport_timer_get()*UINT64_C(1000));
+}
+static void live_race_startup_report(const char *outcome) {
+    if (live_race_startup_reported) return;
+    live_race_startup_reported=true;
+    char line[320];
+    const RaceStartupTrace *init=race_gpu_mesa_startup_trace(live_race_gpu);
+    snprintf(line,sizeof line,"Race startup scope-id=%llu outcome=%s marks=%llx spans=%u dropped=%u (CPU elapsed us; nested, not GPU execution or visible scanout)",
+        (unsigned long long)live_race_scope_id,outcome,(unsigned long long)live_race_startup.seen,init->count,init->dropped);
+    switch_live_race_gpu_debug(line);
+    static const char *names[RACE_START_MARKS]={"scope","final-begin","env-end","ot-end","final-end","eligible","preflight-end","open-begin","open-end","seed-end","active","submit-end","scan-begin","scan-end","present-begin","accepted"};
+    const uint64_t origin=live_race_startup.marks[RACE_START_SCOPE];
+    for (unsigned i=0;i<RACE_START_MARKS;++i) if(live_race_startup.seen & (UINT64_C(1)<<i)) {
+        snprintf(line,sizeof line,"Race startup scope-id=%llu mark=%s scope-us=%llu",
+            (unsigned long long)live_race_scope_id,names[i],(unsigned long long)((live_race_startup.marks[i]-origin)/1000u));
+        switch_live_race_gpu_debug(line);
+    }
+    for (unsigned i=0;i<init->count;++i) {
+        const RaceStartupSpan *s=init->spans+i;
+        /* Separate epochs: report backend offsets from its first span. */
+        snprintf(line,sizeof line,"Race startup scope-id=%llu role=%s phase=%s backend-us=%llu elapsed-us=%llu",
+            (unsigned long long)live_race_scope_id,s->role,s->phase,
+            (unsigned long long)((s->start_ns-init->spans[0].start_ns)/1000u),(unsigned long long)(s->elapsed_ns/1000u));
+        switch_live_race_gpu_debug(line);
+    }
+}
 static const char *live_race_latch_reason="none";
 static uint64_t race_job_kinds[7];
 static struct {
@@ -38,6 +68,7 @@ void switch_race_perf_reset(void) {
 }
 void switch_race_perf_add(RaceCpuPhase phase,uint64_t us) {
     race_cpu_profile_add(&race_cpu_profile,phase,us);
+    if (phase==RACE_CPU_FINAL_SUBMIT) switch_race_startup_mark(RACE_START_FINAL_END);
 }
 void switch_race_perf_report(void) {
     static const char *names[RACE_CPU_PHASES]={"physics","scene_misc","stream","track","cars","effects","scene_tail",
@@ -338,6 +369,9 @@ void switch_live_race_gpu_scope(bool enabled)
         live_race_latched = false;
         live_race_latch_reason = "none";
         ++live_race_scope_id;
+        live_race_startup=(RaceStartupTrace){0};
+        live_race_startup_reported=false;
+        race_startup_mark(&live_race_startup,RACE_START_SCOPE,xport_timer_get()*UINT64_C(1000));
         memset(&race_cpu_profile,0,sizeof race_cpu_profile);
         memset(&race_read_window,0,sizeof race_read_window);
         memset(race_job_kinds,0,sizeof race_job_kinds);
@@ -391,10 +425,12 @@ static bool live_race_draw_ot(uint32 *ordering_table)
     const bool perspective=switch_live_race_perspective_permitted();
     const bool consumes_perspective_arena=perspective_arena_end && head==perspective_ot_head;
     const uint64 matched_before=perspective_coverage[0].matched+perspective_coverage[1].matched;
+    switch_race_startup_mark(RACE_START_ELIGIBLE);
     const uint64 preflight_start=xport_timer_get();
     ReplayOtStatus status = replay_prepare_native_ot_with_depths(&live_race_ot, initial, &range, 1, head,
         REPLAY_OT_MAX_TAGS, &error, perspective && consumes_perspective_arena ? live_race_verified_packet_depths : NULL);
     switch_race_perf_add(RACE_CPU_PREFLIGHT,xport_timer_get()-preflight_start);
+    switch_race_startup_mark(RACE_START_PREFLIGHT_END);
     if (consumes_perspective_arena) {
         perspective_arena_end=0;
         perspective_track_scope=false;
@@ -406,13 +442,19 @@ static bool live_race_draw_ot(uint32 *ordering_table)
     if (!live_race_gpu) {
         live_race_generation = docked_presenter_context_generation();
         if (!live_race_generation) return false;
+        switch_race_startup_mark(RACE_START_OPEN_BEGIN);
         live_race_gpu = race_gpu_mesa_open_current_with_perspective(perspective);
-        if (!live_race_gpu || !race_gpu_mesa_seed(live_race_gpu, VRAM)) {
+        switch_race_startup_mark(RACE_START_OPEN_END);
+        const bool seeded=live_race_gpu && race_gpu_mesa_seed(live_race_gpu, VRAM);
+        switch_race_startup_mark(RACE_START_SEED_END);
+        if (!seeded) {
+            live_race_startup_report("backend-open-or-seed-failed");
             live_race_latched = true;
             live_race_latch_reason = "backend-open-or-seed-failed";
             switch_live_race_gpu_shutdown();
             return false;
         }
+        switch_race_startup_mark(RACE_START_ACTIVE);
         switch_live_race_gpu_log(perspective ? "Live race GPU: single-player ownership active (ordered tiles, presentation perspective)" :
                                       "Live race GPU: single-player ownership active (ordered tiles)");
     }
@@ -421,6 +463,7 @@ static bool live_race_draw_ot(uint32 *ordering_table)
         switch_abort_game("Live race GPU OT submission failed; no stock retry");
     live_race_count_jobs(live_race_ot.plan.jobs,live_race_ot.plan.count);
     switch_race_perf_add(RACE_CPU_OT_SUBMIT,xport_timer_get()-submit_start);
+    switch_race_startup_mark(RACE_START_SUBMIT_END);
     if (perspective && perspective_coverage[0].matched+perspective_coverage[1].matched!=matched_before)
         for (unsigned job=0;job<live_race_ot.plan.count;++job) {
             const uint32 *w=live_race_ot.plan.jobs[job].w;
@@ -533,18 +576,25 @@ static bool live_race_present(void)
     }
     if (docked_presenter_context_generation() != live_race_generation)
         switch_abort_game("Live race GPU presenter context changed during ownership");
+    switch_race_startup_mark(RACE_START_SCAN_BEGIN);
     const uint64 scan_start=xport_timer_get();
     const unsigned name = race_gpu_mesa_scanout(live_race_gpu, display_x, display_y,
                          display_width, display_height, 0, 0, display_width, display_height,
                          display_offset_x, display_offset_y);
     switch_race_perf_add(RACE_CPU_SCANOUT,xport_timer_get()-scan_start);
+    switch_race_startup_mark(RACE_START_SCAN_END);
     if (!name) switch_abort_game("Live race GPU scanout failed");
     const DockedPresenterBorrowedTexture texture = {name, live_race_generation, display_width, display_height};
     const FramebufferSource crop = {0, 0, display_width, display_height};
+    switch_race_startup_mark(RACE_START_PRESENT_BEGIN);
     const uint64 present_start=xport_timer_get();
     const DockedPresenterResult result = switch_present_race_texture(&texture, display_width, display_height, crop);
     switch_race_perf_add(RACE_CPU_PRESENT,xport_timer_get()-present_start);
-    if (result == DOCKED_PRESENTER_SUBMITTED) return true;
+    if (result == DOCKED_PRESENTER_SUBMITTED) {
+        switch_race_startup_mark(RACE_START_ACCEPTED);
+        live_race_startup_report("accepted");
+        return true;
+    }
     if (result == DOCKED_PRESENTER_MODE_CHANGED) {
         live_race_handoff("presenter mode change");
         return false;

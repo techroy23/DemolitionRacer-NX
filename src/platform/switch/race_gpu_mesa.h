@@ -2,6 +2,9 @@
 #define DRACER_RACE_GPU_MESA_H
 #include "replay.h"
 #include "race_gpu_store.h"
+#include "race_startup_trace.h"
+/* NULL selects the last open attempt, including a failed attempt. */
+const RaceStartupTrace *race_gpu_mesa_startup_trace(const Gpu *);
 
 /* Candidate backend. Caller owns EGL and must close before destroying its
  * current context generation. Calls use the same context and draw thread. */

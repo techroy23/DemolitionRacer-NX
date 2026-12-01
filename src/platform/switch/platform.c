@@ -12,6 +12,7 @@
 #include "asset_preload.h"
 #include "docked_presenter.h"
 #include "game_exit.h"
+#include "race_startup_trace.h"
 
 #define XPORT_NO_PSYQ_CRITICAL_SECTION
 #include "psx_spu.h"
@@ -943,6 +944,7 @@ DockedPresenterResult switch_present_race_texture(const DockedPresenterBorrowedT
     {
         ++presented_frames;
         ++borrowed_texture_frames;
+        switch_race_startup_mark(RACE_START_ACCEPTED);
         record_submission_fps(xport_timer_get());
         if (borrowed_texture_frames == 1)
             switch_log(DIAGNOSTICS_INFO, "Race presenter: borrowed GPU texture; game RGB diagnostic unavailable");
