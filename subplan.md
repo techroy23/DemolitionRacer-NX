@@ -39,3 +39,31 @@ User requests lower token use: reuse existing evidence; run only directly releva
 Do not repeat broad suites or launch extra review/persona cycles without a specific risk or changed dependency.
 Evidence: `_build/evidence/anisotropic-filter-probe/review-fixes/`.
 Deferred M1: host TIME_UTC spans descriptive only, excluded from performance acceptance.
+
+## Track AF integration — planning only (after cd7a47d)
+
+Historical probe/correction entries above are preserved; their earlier unverified
+hardware status is superseded by the received Switch AF16 PASS, not by game integration.
+
+- [x] Inspect actual HEAD `cd7a47d`, approved spec/probe plan, audit risks and target log.
+- [x] Trace loader metadata, track producer/depth/OT trust, current presentation
+  sidecar, all backend writer entry points and shared GL buffer/state hazards.
+- [x] Save four-task gated plan: `docs/superpowers/plans/track-anisotropic-filtering-integration.md`.
+- [x] Record source-line evidence: `_build/evidence/track-af-integration/PLAN-EVIDENCE.md`.
+- [x] Self-review plan against approved stage-2 contract; documentation-only diff
+  and explicit staged paths inspected before local commit. No tests/builds/probes rerun.
+
+Current microstep/outcome: documentation ready for design review. Named 26-byte
+texture records exist, but their association with real track materials and safe
+addressing/gutters is not proved. **Nonzero real-game AF eligibility remains unverified.**
+VRM upload rectangles and per-packet UV extrema cannot supply that proof.
+Next gate: plan approval, then Task 1's bounded read-only one-track metadata
+extraction and validated packet join. Stop if no trusted image mapping/nonzero
+coverage under the proposed one-entry/one-rebuild-per-OT budget; do not ship an
+all-fallback setting. Tasks 2–4 remain blocked until that evidence passes review.
+Capability gate DONE; visual quality/performance/lifecycle still unknown.
+Documentation commit: this commit (resolve with `git log -1 -- subplan.md`). Latest
+actually tested renderer/probe code remains `c8ef8d9`; planning baseline `cd7a47d`.
+No production/settings changes or new NRO; no empty checkpoint needed for docs.
+Future production work requires approval plus the required empty checkpoint.
+Six pre-existing untracked Switch test-output directories remain untouched.
