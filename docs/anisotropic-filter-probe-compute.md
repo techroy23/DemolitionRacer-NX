@@ -149,6 +149,38 @@ The durable approved specification is now
 For the separate target, installation/rollback and open hardware gates see
 [the standalone README](../switch/anisotropic-filter-probe/README.md).
 
+## Accepted independent review corrections (I1/I2)
+
+The earlier four-byte base-decode witness did **not** prove refreshed mips: the
+reviewer's second-mips-only mutation survived both drivers. Current output uses
+nine GPU words (36 bytes): one base-decode count and one atomic count emitted by
+each of eight actual mip-level shaders. All must match the rebuild count, including
+same-valued writes. Counts are read back from the GPU; the CPU does not invent
+completed mip work. Suppressing second mips while retaining the base decode now
+fails; a separate same-value-mips-only mutation also fails.
+
+Writer cases5/6/7/13/14/15/16 compare **each panel independently** with a fresh
+post-write seeded GPU decode/mip build (cases18..24). Nearest-only changes cannot
+satisfy trilinear/AF freshness. The standalone target performs these checks too,
+logs their separate fixture cost and retains per-level mip generation values.
+This remains a synthetic oracle, not production atlas/cache integration.
+
+`switch/anisotropic-filter-probe/canonical_backend.c` compiles the unchanged real
+backend in a standalone-only wrapper. Only this translation unit routes its
+formatted diagnostics into `result_report.c`; the game path and global stderr
+handle are unchanged. Compiler/link messages and consumed STORE/boundary readback
+GL errors reach the actual saved AFProbe log. Oversized individual driver logs
+are explicitly marked; a reserved footer always reports outer truncation, dropped
+records and backend records within the12KiB file bound. Native tests exercise
+real compiler, linker, STORE and map failures and read the actual saved files on
+both ANGLE drivers, including overflow and oversized real compiler text.
+
+The corrected artifact is separately packaged under
+`dist/anisotropic-filter-probe-reviewed/`; the original package and independent
+review evidence remain byte-protected. `subplan.md` tracks the microcommits and
+current gate. Hardware support/lifecycle/performance remain unverified; the
+already-disclosed nonmonotonic host clock is not a performance acceptance tool.
+
 ## Reproduction and evidence
 
 Use the absolute Pillow-verified project Python before compiler PATH changes.
