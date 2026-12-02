@@ -29,7 +29,7 @@ class AnisotropicProbeSavedDiagnosticsTest(unittest.TestCase):
                 (output/'process.txt').write_text(process.stdout+process.stderr)
                 self.assertEqual(process.returncode,0,process.stdout+process.stderr)
                 saved=list(output.glob('AFProbe_*.log'))
-                self.assertEqual(len(saved),1 if mode=='overflow' else 5)
+                self.assertEqual(len(saved),1 if mode=='overflow' else 6)
                 for path in saved:self.assertLessEqual(path.stat().st_size,12288)
     def test_actual_canonical_compile_link_store_and_boundary_failure_reports(self):
         self.run_mode('failures')

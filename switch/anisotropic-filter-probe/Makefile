@@ -6,7 +6,7 @@ DEVKITPRO := $(shell cygpath -am '$(DEVKITPRO)')
 endif
 export DEVKITPRO
 ROOT := ../..
-BUILD ?= $(ROOT)/_build/evidence/anisotropic-filter-probe/switch-build
+BUILD ?= $(ROOT)/_build/evidence/anisotropic-filter-probe/review-fixes/switch-build
 NAME := AnisotropicFilterProbe
 BINARY := $(BUILD)/$(NAME)
 PYTHON ?= python
@@ -17,8 +17,8 @@ PORTLIBS := $(DEVKITPRO)/portlibs/switch
 ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 INCLUDES := -I"$(ROOT)/tests" -I"$(ROOT)/replay" -I"$(ROOT)/src/platform/switch" -I"$(BUILD)" -isystem "$(LIBNX)/include" -isystem "$(PORTLIBS)/include"
 CFLAGS := $(ARCH) -D__SWITCH__ -O2 -g -pipe -std=gnu11 -Wall -Wextra -Werror -fstack-usage -ffunction-sections -fdata-sections -MMD -MP
-OBJECTS := $(BUILD)/main.o $(BUILD)/anisotropic_filter_probe.o $(BUILD)/race_gpu_mesa.o $(BUILD)/race_gpu_store.o $(BUILD)/replay.o
-HEADERS := $(wildcard $(ROOT)/tests/anisotropic_filter_probe*.h) window_contract.h
+OBJECTS := $(BUILD)/main.o $(BUILD)/anisotropic_filter_probe.o $(BUILD)/race_gpu_mesa.o $(BUILD)/race_gpu_store.o $(BUILD)/replay.o $(BUILD)/result_report.o
+HEADERS := $(wildcard $(ROOT)/tests/anisotropic_filter_probe*.h) window_contract.h result_report.h
 .PHONY: all
 all: $(BINARY).nro
 $(BUILD):
@@ -29,11 +29,13 @@ $(BUILD)/main.o: main.c $(HEADERS) Makefile | $(BUILD)
 	"$(CC)" $(CFLAGS) $(INCLUDES) -c "$<" -o "$@"
 $(BUILD)/anisotropic_filter_probe.o: $(ROOT)/tests/anisotropic_filter_probe.c $(HEADERS) Makefile | $(BUILD)
 	"$(CC)" $(CFLAGS) $(INCLUDES) -c "$<" -o "$@"
-$(BUILD)/race_gpu_mesa.o: $(ROOT)/src/platform/switch/race_gpu_mesa.c $(BUILD)/live_raster.inc $(BUILD)/live_scanout.inc Makefile
+$(BUILD)/race_gpu_mesa.o: canonical_backend.c $(ROOT)/src/platform/switch/race_gpu_mesa.c result_report.h $(BUILD)/live_raster.inc $(BUILD)/live_scanout.inc Makefile
 	"$(CC)" $(CFLAGS) $(INCLUDES) -c "$<" -o "$@"
 $(BUILD)/race_gpu_store.o: $(ROOT)/src/platform/switch/race_gpu_store.c Makefile | $(BUILD)
 	"$(CC)" $(CFLAGS) $(INCLUDES) -c "$<" -o "$@"
 $(BUILD)/replay.o: $(ROOT)/replay/replay.c Makefile | $(BUILD)
+	"$(CC)" $(CFLAGS) $(INCLUDES) -c "$<" -o "$@"
+$(BUILD)/result_report.o: result_report.c result_report.h Makefile | $(BUILD)
 	"$(CC)" $(CFLAGS) $(INCLUDES) -c "$<" -o "$@"
 ifneq ($(filter MSYS% MINGW% CYGWIN%,$(shell uname -s)),)
 NATIVE_BUILD := $(shell cygpath -am '$(BUILD)')

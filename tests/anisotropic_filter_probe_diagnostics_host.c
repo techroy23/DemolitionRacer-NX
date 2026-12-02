@@ -12,7 +12,13 @@ static int failure_mode;
 static void failing_source(GLuint shader,GLsizei count,const GLchar *const *sources,const GLint *lengths)
 {
     const char *invalid="#version 310 es\ninvalid canonical shader";
-    if(failure_mode==1)glShaderSource(shader,1,&invalid,NULL);
+    static char long_source[20000];
+    if(failure_mode==5){
+        size_t used=(size_t)snprintf(long_source,sizeof long_source,"#version 310 es\nprecision highp float;void main(){\n");
+        for(unsigned index=0;index<200;++index)used+=(size_t)snprintf(long_source+used,sizeof long_source-used,"unknown%u = missing%u;\n",index,index);
+        snprintf(long_source+used,sizeof long_source-used,"}\n");
+        const char *source=long_source;glShaderSource(shader,1,&source,NULL);
+    }else if(failure_mode==1)glShaderSource(shader,1,&invalid,NULL);
     else glShaderSource(shader,count,sources,lengths);
 }
 static void failing_attach(GLuint program,GLuint shader)
@@ -55,6 +61,7 @@ static void check_file(const char *directory,int mode,int overflow)
     if(mode==2){char *detail=strstr(contents,"Race GLES link: ");assert(detail && strlen(detail)>20);}
     if(mode==3)assert(strstr(contents,"STORE read pixels: 0x0502"));
     if(mode==4)assert(strstr(contents,"boundary staging map: 0x050"));
+    if(mode==5)assert(strstr(contents,"canonical-shader-log-truncated=1"));
     assert(strstr(contents,overflow?"report-truncated=1":"report-truncated=0"));
     if(overflow)assert(strstr(contents,"dropped-records="));
     assert(glGetError()==GL_NO_ERROR);
@@ -74,7 +81,7 @@ int main(int argc,char **argv)
     EGLSurface surface=eglCreatePbufferSurface(display,config,dimensions);
     assert(context!=EGL_NO_CONTEXT && surface!=EGL_NO_SURFACE && eglMakeCurrent(display,surface,surface,context));
     if(!strcmp(argv[3],"overflow"))check_file(argv[2],1,1);
-    else {for(int mode=1;mode<=4;++mode)check_file(argv[2],mode,0);check_file(argv[2],0,0);}
+    else {for(int mode=1;mode<=5;++mode)check_file(argv[2],mode,0);check_file(argv[2],0,0);}
     assert(eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));
     assert(eglDestroySurface(display,surface)&&eglDestroyContext(display,context)&&eglTerminate(display));
     return 0;

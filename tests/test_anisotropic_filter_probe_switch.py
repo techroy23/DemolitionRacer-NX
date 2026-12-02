@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class StandaloneSwitchProbeTest(unittest.TestCase):
     def test_connected_default_window_is_not_a_foreign_producer(self):
-        output=Path(tempfile.mkdtemp(prefix='window-contract-',dir=ROOT/'_build/evidence/anisotropic-filter-probe'))
+        output=Path(tempfile.mkdtemp(prefix='window-contract-',dir=os.environ.get('AF_PROBE_AUXILIARY_OUTPUT',ROOT/'_build/evidence/anisotropic-filter-probe')))
         compiler='C:/msys64/ucrt64/bin/gcc.exe'
         environment=os.environ.copy()
         environment['PATH']=str(Path(compiler).parent)+os.pathsep+environment['PATH']
@@ -41,7 +41,7 @@ class StandaloneSwitchProbeTest(unittest.TestCase):
         self.assertEqual(binary[image_size:image_size+4],b'ASET')
         romfs_offset,romfs_size=struct.unpack_from('<QQ',binary,image_size+40)
         self.assertEqual(romfs_size,0)
-        package=ROOT/'dist/anisotropic-filter-probe'
+        package=Path(os.environ.get('AF_PROBE_PACKAGE',ROOT/'dist/anisotropic-filter-probe'))
         self.assertEqual({p.name for p in package.iterdir()},{'AnisotropicFilterProbe.nro','README.md'})
         self.assertEqual(binary,(package/'AnisotropicFilterProbe.nro').read_bytes())
         self.assertEqual((ROOT/'switch/anisotropic-filter-probe/README.md').read_bytes(),(package/'README.md').read_bytes())

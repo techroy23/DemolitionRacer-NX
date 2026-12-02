@@ -29,8 +29,11 @@ write, 6 source write, 7 same-valued committed source write; 8 transparent color
 13 source copy, 14 fill, 15 reseed, 16 same-valued palette write and 17 unsafe
 footprint decline. Source-copy uses a real disjoint GPU buffer copy. Fill uses a
 bounded committed synthetic upload; it is not a new production GPU fill API.
-Same-value rebuilding is witnessed by a counter increment in the actual GPU
-decode, not merely a CPU invalidation counter. These are declared periodic
+Same-value rebuilding is witnessed in the actual GPU base decode **and each of
+the eight generated mip levels**, not merely a CPU invalidation counter. Every
+writer's nearest, trilinear and AF panel is compared separately with an independent
+fresh post-write GPU decode/mip build; its extra fixture cost is logged. A changed
+nearest panel cannot conceal stale filtered output. These are declared periodic
 synthetic texture bounds, **not evidence of real game atlas eligibility**.
 
 The parity fixture executes the unchanged real backend and replay shader, with
@@ -71,6 +74,18 @@ shown on screen; confirm the installation folder exists and is writable.
 Unsupported startup uses a console **only after EGL teardown**, never a concurrent
 software/EGL producer. A successful swap alone does not prove visible scanout.
 
+Canonical shader/compiler/link, STORE capabilities/read-format and readback GL
+errors are now routed by a **standalone-only compile wrapper** into this same
+saved log; there is no global stderr redirection or game source change. Preserve
+and send a failure log even when no panels appear. The last line always includes
+`report-truncated=0|1`, `dropped-records` and `backend-records`; a reserved footer
+survives a full report. `report-truncated=1` means later diagnostic text was omitted,
+not that the run passed. Individual oversized canonical compiler/link logs also
+carry an explicit `canonical-*-log-truncated=1` marker with required/capacity sizes.
+The whole file remains at most 12 KiB. If the log cannot be written, confirm that
+the separate installation folder exists and is writable, then preserve the
+failure screen/photo instead. Do not discard errors or overwrite the old package.
+
 Also exit/relaunch twice, check HOME/resume and normal exit without asking the game
 to run. Actual target capability/compiler/filter effect/parity/lifecycle, matched
 performance and audio costs are **unverified until target evidence is returned**.
@@ -86,7 +101,7 @@ From the repository root in the devkitPro SDK shell:
 make -C switch/anisotropic-filter-probe DEVKITPRO=C:/devkitPro PYTHON=C:/path/to/verified/python.exe
 ```
 
-Default output is the isolated `_build/evidence/anisotropic-filter-probe/switch-build/`
+Default output is the isolated `_build/evidence/anisotropic-filter-probe/review-fixes/switch-build/`
 subtree, with `AnisotropicFilterProbe.elf`, `.nacp` and `.nro`; never the game's
 build tree. For a clean verification set `BUILD` to a **new absolute directory**
 under that evidence subtree; the Makefile deliberately has no destructive clean
@@ -99,7 +114,7 @@ GCC, `AF_PROBE_ANGLE` to exported-core ANGLE DLL directory, `AF_PROBE_INCLUDE` t
 EGL/GLES headers, and `AF_PROBE_OUTPUT` to a nonexistent evidence directory. Run
 `python tests/test_anisotropic_filter_probe.py`. It compiles and exercises both
 ANGLE OpenGL and Vulkan, raw panel assertions, state/lifecycle/negative paths,
-seven intentional mutations per backend and the nearest fixture presenter.
+nine intentional mutations per backend and the nearest fixture presenter.
 `tests/test_anisotropic_filter_probe_switch.py` checks separate source/package and
 NRO metadata when `AF_PROBE_SWITCH_BUILD` names the actual cross-build directory.
 Inspect the ELF using SDK readelf/nm; these checks are not hardware execution.

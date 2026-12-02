@@ -12,20 +12,11 @@
 #include "anisotropic_filter_probe_display.h"
 #include "anisotropic_filter_probe_compatibility.h"
 #include "window_contract.h"
+#include "result_report.h"
 
 static uint32_t bitmap[1280*720];
 static AnisotropicFilterProbeResults result;
-static char report[12288];
-static size_t report_size;
-static int report_truncated;
-static void record(const char *format,...)
-{
-    if(report_truncated) return;
-    va_list arguments;va_start(arguments,format);
-    int count=vsnprintf(report+report_size,sizeof report-report_size,format,arguments);va_end(arguments);
-    if(count<0 || (size_t)count>=sizeof report-report_size) {report_truncated=1;return;}
-    report_size+=(size_t)count;
-}
+#define record anisotropic_probe_record
 /* Compact 5x7 font, columns, uppercase and digits only. UI uses these glyphs;
  * exact mixed-case capability strings are retained in the bounded result log. */
 static const unsigned char glyphs[36][5]={
@@ -64,21 +55,11 @@ static void panels(unsigned row)
 }
 static int save_report(char *path,size_t capacity)
 {
-    time_t now=time(NULL);struct tm stamp;localtime_r(&now,&stamp);
-    char date[32];strftime(date,sizeof date,"%Y-%m-%d_%H-%M-%S",&stamp);
-    for(unsigned suffix=0;suffix<100;++suffix){
-        snprintf(path,capacity,"sdmc:/switch/AnisotropicFilterProbe/AFProbe_%s_%02u.log",date,suffix);
-        FILE *existing=fopen(path,"rb");if(existing){fclose(existing);continue;}
-        FILE *file=fopen(path,"wb");if(!file)return 0;
-        int success=fwrite(report,1,report_size,file)==report_size;
-        if(fflush(file)!=0)success=0;
-        if(fclose(file)!=0)success=0;
-        return success;
-    }
-    return 0;
+    return anisotropic_probe_save_report("sdmc:/switch/AnisotropicFilterProbe",path,capacity);
 }
 int main(void)
 {
+    anisotropic_probe_report_reset();
     padConfigureInput(1,HidNpadStyleSet_NpadStandard);
     PadState pad;padInitializeDefault(&pad);
     EGLDisplay display=EGL_NO_DISPLAY;EGLContext context=EGL_NO_CONTEXT;EGLSurface surface=EGL_NO_SURFACE;
@@ -138,12 +119,30 @@ int main(void)
         if(!appletMainLoop()){operation="applet exit during fixture";goto failure;}
         request.synthetic_case=(AnisotropicFilterProbeCase)synthetic_case;
         int status=run_anisotropic_filter_probe(&request,&result);
+        /* Independent post-write fresh GPU decode oracle, each panel, on the
+         * target too. Its extra fixture cost is recorded rather than hidden. */
+        const unsigned writers[]={5,6,7,13,14,15,16};
+        if(result.comparison_count)for(unsigned index=0;index<7;++index)if((unsigned)synthetic_case==writers[index]){
+            static AnisotropicFilterProbeResults fresh;
+            AnisotropicFilterProbeConfiguration oracle={request.requested_ratio,(AnisotropicFilterProbeCase)(18+index)};
+            int fresh_status=run_anisotropic_filter_probe(&oracle,&fresh);
+            int panels_exact=fresh.comparison_count==result.comparison_count;
+            for(unsigned panel=0;panel<3;++panel)if(memcmp(result.panels+panel*8192,fresh.panels+panel*8192,8192*4))panels_exact=0;
+            record("writer-case=%d fresh-status=%d all-panels-exact=%d fresh-fixture-ns=%llu\n",synthetic_case,fresh_status,panels_exact,(unsigned long long)fresh.fixture_nanoseconds);
+            if(fresh_status==ANISOTROPIC_FILTER_PROBE_FAILURE || !panels_exact){
+                status=ANISOTROPIC_FILTER_PROBE_FAILURE;
+                record("writer-oracle-failure=%s\n",fresh.resource_failure_reason);
+            }
+        }
         if(status==ANISOTROPIC_FILTER_PROBE_FAILURE)failed=1;
         record("case=%d status=%s stages=%d/%d/%d reason=%s requested=%g effective=%g applied=%g mip-delta=%u af-delta=%u rebuilds=%u gpu-generations=%u epochs=%u/%u resources=%u/%u submit-ns=%llu completed-ns=%llu fixture-ns=%llu\n",
             synthetic_case,status_name(status),result.compile_outcome,result.link_outcome,result.exercise_outcome,result.resource_failure_reason,
             result.requested_ratio,result.effective_ratio,result.applied_ratio,result.mip_difference_count,result.difference_count,result.cache_rebuilds,result.gpu_decode_generations,
             result.source_write_epoch,result.palette_write_epoch,result.resources_created,result.resources_deleted,
             (unsigned long long)result.submission_nanoseconds,(unsigned long long)result.completed_nanoseconds,(unsigned long long)result.fixture_nanoseconds);
+        record("case=%d mip-level-generations=%u,%u,%u,%u,%u,%u,%u,%u\n",synthetic_case,
+            result.gpu_mip_generations[0],result.gpu_mip_generations[1],result.gpu_mip_generations[2],result.gpu_mip_generations[3],
+            result.gpu_mip_generations[4],result.gpu_mip_generations[5],result.gpu_mip_generations[6],result.gpu_mip_generations[7]);
         if(result.shader_diagnostic[0])record("shader=%s\n",result.shader_diagnostic);
         char line[96];snprintf(line,sizeof line,"CASE %d %s MIP %u AF %u",synthetic_case,status_name(status),result.mip_difference_count,result.difference_count);
         text(synthetic_case<=9?24:660,92+((synthetic_case-1)%9)*18,line);
@@ -160,7 +159,7 @@ int main(void)
     text(24,642,canonical_ok?"CANONICAL VRAM STORE HANDOFF EXACT":"CANONICAL UNVERIFIED OR FAILED SEE LOG");
     text(24,664,"ROWS 1 2 PROJECTIVE DIAGONALS   ROWS 3 4 EQUAL DEPTH DIAGONALS");
     text(24,686,"PANELS 128 BY 64 AT 1 TO 1   NO FPS OR TARGET INTEGRATION CLAIM");
-    record("report-truncated=%d hardware-integration=not-implemented\n",report_truncated);
+    record("hardware-integration=not-implemented\n");
     if(!save_report(log_path,sizeof log_path)){text(660,642,"LOG WRITE FAILED CHECK INSTALL FOLDER");failed=1;}
     operation="display shader setup";if(!open_anisotropic_probe_display(&presenter))goto failure;
     const AppletOperationMode initial_mode=appletGetOperationMode();
