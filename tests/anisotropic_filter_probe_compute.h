@@ -172,9 +172,9 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
     glBufferData(GL_SHADER_STORAGE_BUFFER,PROBE_VRAM_BYTES,source,GL_STATIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,buffers[0]);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER,buffers[1]);
-    glBufferData(GL_SHADER_STORAGE_BUFFER,PROBE_PANEL_BYTES+4,NULL,GL_DYNAMIC_READ);
-    const uint32_t generation_zero=0;
-    glBufferSubData(GL_SHADER_STORAGE_BUFFER,PROBE_PANEL_BYTES,4,&generation_zero);
+    glBufferData(GL_SHADER_STORAGE_BUFFER,PROBE_PANEL_BYTES+9*4,NULL,GL_DYNAMIC_READ);
+    const uint32_t generation_zero[9]={0};
+    glBufferSubData(GL_SHADER_STORAGE_BUFFER,PROBE_PANEL_BYTES,sizeof generation_zero,generation_zero);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER,1,buffers[1]);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,texture);
     glTexStorage2D(GL_TEXTURE_2D,PROBE_MIP_LEVELS,GL_RGBA8,256,256);
@@ -236,10 +236,11 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
         glUseProgram(programs[1]);
         for (unsigned level=1; level<PROBE_MIP_LEVELS; ++level) {
             unsigned dimension=256u>>level;
+            glUniform1ui(glGetUniformLocation(programs[1],"mipLevel"),level);
             glBindImageTexture(0,texture,(GLint)level-1,GL_FALSE,0,GL_READ_ONLY,GL_RGBA8);
             glBindImageTexture(1,texture,(GLint)level,GL_FALSE,0,GL_WRITE_ONLY,GL_RGBA8);
             glDispatchCompute((dimension+7)/8,(dimension+7)/8,1);
-            glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+            glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT|GL_SHADER_STORAGE_BARRIER_BIT);
         }
         glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
         cached_source_epoch=results->source_write_epoch;
@@ -257,7 +258,7 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
     results->submission_nanoseconds=probe_nanoseconds()-start;
     glBindBuffer(GL_COPY_READ_BUFFER,buffers[1]);
-    const uint32_t *pixels=glMapBufferRange(GL_COPY_READ_BUFFER,0,PROBE_PANEL_BYTES+4,GL_MAP_READ_BIT);
+    const uint32_t *pixels=glMapBufferRange(GL_COPY_READ_BUFFER,0,PROBE_PANEL_BYTES+9*4,GL_MAP_READ_BIT);
     if (!pixels) { failure="compute-readback-failed"; goto cleanup; }
     for (unsigned pixel=0; pixel<PROBE_PANEL_PIXELS; ++pixel) {
         results->mip_difference_count += pixels[pixel]!=pixels[PROBE_PANEL_PIXELS+pixel];
@@ -265,11 +266,15 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
     }
     memcpy(results->panels,pixels,PROBE_PANEL_BYTES);
     results->gpu_decode_generations=pixels[PROBE_PANEL_BYTES/4];
+    memcpy(results->gpu_mip_generations,pixels+PROBE_PANEL_BYTES/4+1,sizeof results->gpu_mip_generations);
     int unmapped=glUnmapBuffer(GL_COPY_READ_BUFFER);
     results->completed_nanoseconds=probe_nanoseconds()-start;
     if (!unmapped || glGetError()!=GL_NO_ERROR) { failure="compute-readback-failed"; goto cleanup; }
     if (results->gpu_decode_generations!=results->cache_rebuilds) {
         failure="gpu-decode-generation-mismatch"; goto cleanup;
+    }
+    for(unsigned level=0;level<8;++level)if(results->gpu_mip_generations[level]!=results->cache_rebuilds){
+        failure="gpu-mip-generation-mismatch";goto cleanup;
     }
     results->comparison_count=PROBE_PANEL_PIXELS;
     glBindBuffer(GL_COPY_READ_BUFFER,buffers[0]);

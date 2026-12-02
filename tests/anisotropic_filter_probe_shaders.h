@@ -22,8 +22,11 @@ static const char anisotropic_probe_mip_shader[] =
 "layout(local_size_x=8,local_size_y=8) in;\n"
 "layout(rgba8,binding=0) readonly uniform highp image2D sourceImage;\n"
 "layout(rgba8,binding=1) writeonly uniform highp image2D destinationImage;\n"
+"layout(std430,binding=1) buffer Generation { uint outputWords[]; };\n"
+"uniform uint mipLevel;\n"
 "void main(){ivec2 p=ivec2(gl_GlobalInvocationID.xy);\n"
 " if(any(greaterThanEqual(p,imageSize(destinationImage))))return;\n"
+" if(all(equal(p,ivec2(0)))) atomicAdd(outputWords[24576u+mipLevel],1u);\n"
 " ivec2 s=p*2; vec4 color=imageLoad(sourceImage,s)+imageLoad(sourceImage,s+ivec2(1,0))\n"
 " +imageLoad(sourceImage,s+ivec2(0,1))+imageLoad(sourceImage,s+ivec2(1,1));\n"
 " imageStore(destinationImage,p,color*0.25);}\n";

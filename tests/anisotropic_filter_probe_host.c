@@ -18,11 +18,13 @@ static void negative_attach_shader(GLuint program,GLuint shader)
 static int mutation_stale;
 static int mutation_same_value_stale, current_synthetic_case;
 static int mutation_second_mips_only;
+static int mutation_same_value_mips_only;
 static unsigned dispatch_invocations,actual_decode_dispatches;
 static void negative_dispatch(GLuint x,GLuint y,GLuint z)
 {
     unsigned sequence=dispatch_invocations++;
-    if (mutation_second_mips_only && current_synthetic_case>=5 && current_synthetic_case<18 && sequence>=10 && sequence<18) return;
+    if ((mutation_second_mips_only || (mutation_same_value_mips_only && current_synthetic_case==7)) &&
+        current_synthetic_case>=5 && current_synthetic_case<18 && sequence>=10 && sequence<18) return;
     if ((mutation_stale || (mutation_same_value_stale && current_synthetic_case==7)) &&
         sequence>=9 && sequence<18 && !(x==16 && y==8)) return;
     if (x==32 && y==32) ++actual_decode_dispatches;
@@ -143,6 +145,9 @@ static int checked_run(const AnisotropicFilterProbeConfiguration *configuration,
     dispatch_invocations=actual_decode_dispatches=0;
     current_synthetic_case=configuration ? (int)configuration->synthetic_case : -1;
     int status = run_anisotropic_filter_probe(configuration, results);
+    if(results && results->exercise_outcome==ANISOTROPIC_FILTER_PROBE_STAGE_PASSED)
+        for(unsigned level=0;level<8;++level)
+            assert(results->gpu_mip_generations[level]==results->cache_rebuilds);
     if (compute_available) {
         probe_compute_capture(&compute_after);
         assert(!memcmp(&compute_before,&compute_after,sizeof compute_before));
@@ -228,6 +233,7 @@ int main(int argc, char **argv)
     mutation_stale=mutation && !strcmp(mutation,"stale-cache");
     mutation_same_value_stale=mutation && !strcmp(mutation,"same-value-stale");
     mutation_second_mips_only=mutation && !strcmp(mutation,"second-mips-only");
+    mutation_same_value_mips_only=mutation && !strcmp(mutation,"same-value-mips-only");
     const EGLAttrib attributes[] = {0x3203, strtol(argv[1], NULL, 0), EGL_NONE};
     EGLDisplay display = eglGetPlatformDisplay(0x3202, EGL_DEFAULT_DISPLAY, attributes);
     assert(display != EGL_NO_DISPLAY && eglInitialize(display, NULL, NULL));

@@ -18,12 +18,13 @@ support and integration remain unverified. Checkpoint: `3ac79d7`.
 - [ ] Full configured host suite, old/new mutation gates and canonical parity;
   restore/check protection, update report and final artifact instructions.
 
-Latest tested code base: `decc64a` plus current I1 oracle change; both ANGLE drivers
-pass in `review-fixes/filtered-oracle-green-verified.txt`. Eight mutations per driver
-are killed, including second-mips-only at the independent panel equality assertion.
-RED: fresh post-write oracle cases absent on both drivers before implementation.
-Current: I1 per-panel oracle complete; mip-work same-value witness still pending.
-Next: add per-level GPU mip witness tests (RED), implement actual shader witnesses.
+Latest tested commit: `b3e355f` (independent per-panel fresh GPU oracle).
+Current microstep: actual GPU atomic witnesses for every mip level; RED showed
+zero/missing level witnesses on both drivers, GREEN passes all levels and all
+nine mutations per driver (`review-fixes/mip-witness-green.txt`). Same-value-only
+mip suppression is independently killed; counters are read back from GPU work.
+I1 corrected locally; final full-suite/target package gates remain pending.
+Next: I2 saved-report failure tests and standalone-only backend diagnostic routing.
 Blockers: none for local implementation; actual Switch execution is a later gate.
 Final testable NRO: pending; do not hand off the prior package as review-corrected.
 Evidence: `_build/evidence/anisotropic-filter-probe/review-fixes/`.

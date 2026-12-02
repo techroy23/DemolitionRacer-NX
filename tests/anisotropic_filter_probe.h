@@ -59,6 +59,7 @@ typedef struct AnisotropicFilterProbeResults {
     AnisotropicFilterProbeStage compile_outcome, link_outcome, exercise_outcome;
     unsigned comparison_count, difference_count;
     unsigned mip_difference_count, gpu_decode_generations;
+    unsigned gpu_mip_generations[8]; /* Read from each actual mip shader level. */
     unsigned cache_rebuilds, cache_hits, source_write_epoch, palette_write_epoch;
     unsigned canonical_comparison_bytes, decoded_texture_bytes;
     float applied_ratio;
