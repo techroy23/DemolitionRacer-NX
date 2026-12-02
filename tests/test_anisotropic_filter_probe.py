@@ -84,6 +84,7 @@ class AnisotropicFilterProbeTest(unittest.TestCase):
                           'handoff-byte':'reference[prefix],handoff',
                           'replay-pixel':'reference[prefix],handoff',
                           'same-value-stale':'run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS',
+                          'second-mips-only':'written->panels+panel*8192,fresh.panels+panel*8192',
                           'stale-cache':'run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS'}
                 for mutation,expected_failure in failures.items():
                     environment['AF_PROBE_MUTATION']=mutation

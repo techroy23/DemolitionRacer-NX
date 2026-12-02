@@ -89,6 +89,19 @@ cleanup:
     glDeleteShader(shader); ++results->resources_deleted;
     return program;
 }
+static void probe_postwrite_seed(uint16_t *source,unsigned writer)
+{
+    if(writer==ANISOTROPIC_FILTER_PROBE_PALETTE_WRITE) source[256*1024+1]=0x03ff;
+    if(writer==ANISOTROPIC_FILTER_PROBE_SOURCE_WRITE)
+        for(unsigned y=0;y<256;++y)for(unsigned x=0;x<256;++x){
+            unsigned shift=(x&3u)*4u,index=(source[y*1024+x/4]>>shift)&15u;
+            unsigned replacement=index==1?2u:index==2?1u:index==3?4u:3u;
+            source[y*1024+x/4]=(uint16_t)((source[y*1024+x/4]&~(15u<<shift))|(replacement<<shift));
+        }
+    if(writer==ANISOTROPIC_FILTER_PROBE_SOURCE_COPY)memcpy(source+32*1024,source,32*1024*2);
+    if(writer==ANISOTROPIC_FILTER_PROBE_SOURCE_FILL)
+        for(unsigned y=0;y<32;++y)for(unsigned x=0;x<64;++x)source[y*1024+x]=0x1111;
+}
 static int probe_compute(const AnisotropicFilterProbeConfiguration *configuration,
                          AnisotropicFilterProbeResults *results)
 {
@@ -104,6 +117,9 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
     uint16_t *source=calloc(1,PROBE_VRAM_BYTES);
     const char *failure="compute-resource-failed";
     int success=0;
+    const unsigned writers[]={5,6,7,13,14,15,16};
+    const int fresh=configuration->synthetic_case>=ANISOTROPIC_FILTER_PROBE_FRESH_PALETTE;
+    const unsigned writer=fresh?writers[configuration->synthetic_case-18]:(unsigned)configuration->synthetic_case;
     if (!source) goto cleanup;
     /* Explicit synthetic logical image: 256x256, repeat in both directions.
      * No assertion about the boundaries of any real-game atlas. */
@@ -114,6 +130,7 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
     }
     source[256*1024+1]=0x001f; source[256*1024+2]=0x7c00;
     source[256*1024+3]=0x03e0; source[256*1024+4]=0x7fff;
+    if(fresh)probe_postwrite_seed(source,writer);
     if (configuration->synthetic_case==ANISOTROPIC_FILTER_PROBE_TRANSPARENT) source[256*1024+1]=0;
     if (configuration->synthetic_case==ANISOTROPIC_FILTER_PROBE_STP) source[256*1024+1]|=0x8000;
     const unsigned window=configuration->synthetic_case==ANISOTROPIC_FILTER_PROBE_WINDOW ? 1u : 0u;
@@ -176,7 +193,7 @@ static int probe_compute(const AnisotropicFilterProbeConfiguration *configuratio
     results->source_write_epoch=results->palette_write_epoch=1;
     results->decoded_texture_bytes=PROBE_DECODED_BYTE_CAP;
     for (unsigned iteration=0; iteration<3; ++iteration) {
-        if (iteration==2 && configuration->synthetic_case>=ANISOTROPIC_FILTER_PROBE_PALETTE_WRITE) {
+        if (!fresh && iteration==2 && configuration->synthetic_case>=ANISOTROPIC_FILTER_PROBE_PALETTE_WRITE) {
             glBindBuffer(GL_SHADER_STORAGE_BUFFER,buffers[0]);
             if (configuration->synthetic_case==ANISOTROPIC_FILTER_PROBE_PALETTE_WRITE ||
                 configuration->synthetic_case==ANISOTROPIC_FILTER_PROBE_PALETTE_SAME_VALUE_WRITE) {

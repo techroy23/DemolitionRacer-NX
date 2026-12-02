@@ -17,10 +17,12 @@ static void negative_attach_shader(GLuint program,GLuint shader)
 }
 static int mutation_stale;
 static int mutation_same_value_stale, current_synthetic_case;
+static int mutation_second_mips_only;
 static unsigned dispatch_invocations,actual_decode_dispatches;
 static void negative_dispatch(GLuint x,GLuint y,GLuint z)
 {
     unsigned sequence=dispatch_invocations++;
+    if (mutation_second_mips_only && current_synthetic_case>=5 && current_synthetic_case<18 && sequence>=10 && sequence<18) return;
     if ((mutation_stale || (mutation_same_value_stale && current_synthetic_case==7)) &&
         sequence>=9 && sequence<18 && !(x==16 && y==8)) return;
     if (x==32 && y==32) ++actual_decode_dispatches;
@@ -205,6 +207,18 @@ static void retain_panel_result(unsigned synthetic_case,const AnisotropicFilterP
     fflush(stdout);
 }
 
+static void verify_writer_filtered_panels(unsigned writer_case,const AnisotropicFilterProbeResults *written)
+{
+    const unsigned writers[]={5,6,7,13,14,15,16};
+    unsigned oracle_case=0;
+    for(unsigned index=0;index<7;++index)if(writers[index]==writer_case)oracle_case=18+index;
+    assert(oracle_case);
+    AnisotropicFilterProbeConfiguration request={32.0f,(AnisotropicFilterProbeCase)oracle_case};
+    static AnisotropicFilterProbeResults fresh;
+    assert(run_anisotropic_filter_probe(&request,&fresh)==ANISOTROPIC_FILTER_PROBE_PASS);
+    for(unsigned panel=0;panel<3;++panel)
+        assert(!memcmp(written->panels+panel*8192,fresh.panels+panel*8192,8192*4));
+}
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -213,6 +227,7 @@ int main(int argc, char **argv)
     mutation_canonical=mutation && !strcmp(mutation,"canonical-pixel");
     mutation_stale=mutation && !strcmp(mutation,"stale-cache");
     mutation_same_value_stale=mutation && !strcmp(mutation,"same-value-stale");
+    mutation_second_mips_only=mutation && !strcmp(mutation,"second-mips-only");
     const EGLAttrib attributes[] = {0x3203, strtol(argv[1], NULL, 0), EGL_NONE};
     EGLDisplay display = eglGetPlatformDisplay(0x3202, EGL_DEFAULT_DISPLAY, attributes);
     assert(display != EGL_NO_DISPLAY && eglInitialize(display, NULL, NULL));
@@ -464,6 +479,14 @@ int main(int argc, char **argv)
             retain_panel_result((unsigned)synthetic_case,&result);
         }
         for (int synthetic_case=8; synthetic_case<=12; ++synthetic_case) {
+            /* Filtered panels must equal a fresh post-write GPU decode, not
+             * merely differ somewhere in the three-panel aggregate. */
+            if(synthetic_case==8) for(unsigned index=0;index<7;++index){
+                const unsigned writers[]={5,6,7,13,14,15,16};
+                request.synthetic_case=(AnisotropicFilterProbeCase)writers[index];
+                assert(run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS);
+                verify_writer_filtered_panels(writers[index],&result);
+            }
             request.synthetic_case=(AnisotropicFilterProbeCase)synthetic_case;
             assert(run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_UNSUPPORTED);
             assert(!result.resources_created && !result.comparison_count && result.resource_failure_reason[0]);
