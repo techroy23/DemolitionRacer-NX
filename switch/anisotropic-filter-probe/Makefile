@@ -18,7 +18,7 @@ ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 INCLUDES := -I"$(ROOT)/tests" -I"$(ROOT)/replay" -I"$(ROOT)/src/platform/switch" -I"$(BUILD)" -isystem "$(LIBNX)/include" -isystem "$(PORTLIBS)/include"
 CFLAGS := $(ARCH) -D__SWITCH__ -O2 -g -pipe -std=gnu11 -Wall -Wextra -Werror -fstack-usage -ffunction-sections -fdata-sections -MMD -MP
 OBJECTS := $(BUILD)/main.o $(BUILD)/anisotropic_filter_probe.o $(BUILD)/race_gpu_mesa.o $(BUILD)/race_gpu_store.o $(BUILD)/replay.o
-HEADERS := $(wildcard $(ROOT)/tests/anisotropic_filter_probe*.h)
+HEADERS := $(wildcard $(ROOT)/tests/anisotropic_filter_probe*.h) window_contract.h
 .PHONY: all
 all: $(BINARY).nro
 $(BUILD):

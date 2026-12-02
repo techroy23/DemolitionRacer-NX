@@ -3,11 +3,27 @@ import os
 from pathlib import Path
 import struct
 import hashlib
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 class StandaloneSwitchProbeTest(unittest.TestCase):
+    def test_connected_default_window_is_not_a_foreign_producer(self):
+        output=Path(tempfile.mkdtemp(prefix='window-contract-',dir=ROOT/'_build/evidence/anisotropic-filter-probe'))
+        compiler='C:/msys64/ucrt64/bin/gcc.exe'
+        environment=os.environ.copy()
+        environment['PATH']=str(Path(compiler).parent)+os.pathsep+environment['PATH']
+        for name in ('TEMP','TMP','TMPDIR'):environment[name]=str(output)
+        executable=output/'window-contract.exe'
+        compiled=subprocess.run([compiler,'-std=c11','-Wall','-Wextra','-Werror','-O2','-pipe',str(ROOT/'tests/test_anisotropic_filter_probe_window.c'),'-o',str(executable)],env=environment,capture_output=True,text=True)
+        (output/'compile.txt').write_text(compiled.stdout+compiled.stderr)
+        self.assertEqual(compiled.returncode,0,compiled.stdout+compiled.stderr)
+        executed=subprocess.run([str(executable)],env=environment,capture_output=True,text=True)
+        (output/'run.txt').write_text(executed.stdout+executed.stderr)
+        self.assertEqual(executed.returncode,0,executed.stdout+executed.stderr)
+
     def test_standalone_source_contract(self):
         for name in ('main.c', 'Makefile', 'README.md'):
             self.assertTrue((ROOT/'switch/anisotropic-filter-probe'/name).is_file(), name+' missing')

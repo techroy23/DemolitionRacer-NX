@@ -11,6 +11,7 @@
 #include "anisotropic_filter_probe.h"
 #include "anisotropic_filter_probe_display.h"
 #include "anisotropic_filter_probe_compatibility.h"
+#include "window_contract.h"
 
 static uint32_t bitmap[1280*720];
 static AnisotropicFilterProbeResults result;
@@ -91,9 +92,7 @@ int main(void)
     record("Anisotropic Filter Probe 0.1.0\nplatform=Switch HOS=%u applet-type=%u\n",hosversionGet(),(unsigned)appletGetAppletType());
     if(appletGetAppletType()!=AppletType_Application && appletGetAppletType()!=AppletType_SystemApplication) goto failure;
     operation="exclusive empty native window";
-    if(!nwindowIsValid(window) || window->slots_configured || window->slots_requested ||
-       window->is_connected || window->crop.left || window->crop.top || window->crop.right ||
-       window->crop.bottom || window->transform || window->sticky_transform) goto failure;
+    if(!anisotropic_probe_window_available(window) || eglGetCurrentContext()!=EGL_NO_CONTEXT) goto failure;
     operation="nwindowSetDimensions";
     if(R_FAILED(nwindowSetDimensions(window,1280,720)))goto failure;
     dimensions_changed=1;window->format=UINT32_MAX;window->usage=0;
@@ -180,8 +179,8 @@ cleanup:
     if(surface!=EGL_NO_SURFACE)eglDestroySurface(display,surface);
     if(context!=EGL_NO_CONTEXT)eglDestroyContext(display,context);
     if(initialized)eglTerminate(display);
-    if(dimensions_changed){nwindowReleaseBuffers(window);window->format=UINT32_MAX;window->usage=0;nwindowSetDimensions(window,previous_width,previous_height);}
-    if(failed && !window->is_connected && !window->slots_configured){
+    if(dimensions_changed && eglGetCurrentContext()==EGL_NO_CONTEXT){nwindowReleaseBuffers(window);window->format=UINT32_MAX;window->usage=0;nwindowSetDimensions(window,previous_width,previous_height);}
+    if(failed && eglGetCurrentContext()==EGL_NO_CONTEXT && anisotropic_probe_window_available(window)){
         /* Console is a later producer, only on a verified empty window after
          * teardown; never take over a foreign or incompletely released producer. */
         consoleInit(NULL);printf("AF probe failure or unsupported startup.\n%s\nLog: %s\nPress PLUS to exit.\n",operation,log_path);
