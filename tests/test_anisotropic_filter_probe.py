@@ -60,9 +60,10 @@ class AnisotropicFilterProbeTest(unittest.TestCase):
                 self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
                 self.assertIn('visual-af=not-exercised', executed.stdout)
                 self.assertIn('compile-stage=0 link-stage=0 exercise-stage=0 comparisons=0 differences=0', executed.stdout)
+                self.assertIn('full-vram-checkpoints=3', executed.stdout)
                 self.assertLess(len((executed.stdout+executed.stderr).encode()), 8192)
                 from PIL import Image
-                for synthetic_case in range(1,8):
+                for synthetic_case in (*range(1,8), *range(13,17)):
                     raw=output/(backend+'-case-'+str(synthetic_case)+'.rgba')
                     if not raw.exists():
                         self.assertIn('compute-context=unsupported',executed.stdout)
@@ -80,8 +81,10 @@ class AnisotropicFilterProbeTest(unittest.TestCase):
                 failures={'no-anisotropy':'compute_status == ANISOTROPIC_FILTER_PROBE_PASS',
                           'canonical-pixel':'canonical-byte-mismatch',
                           'store-byte':'reference_store[checkpoint],returned_store',
-                          'handoff-byte':'reference,handoff',
-                          'stale-cache':'memcmp(first_diagonal.panels,result.panels'}
+                          'handoff-byte':'reference[prefix],handoff',
+                          'replay-pixel':'reference[prefix],handoff',
+                          'same-value-stale':'run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS',
+                          'stale-cache':'run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS'}
                 for mutation,expected_failure in failures.items():
                     environment['AF_PROBE_MUTATION']=mutation
                     mutated=subprocess.run([str(executable),backend],env=environment,capture_output=True,text=True,timeout=180)

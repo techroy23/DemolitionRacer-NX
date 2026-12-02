@@ -115,6 +115,40 @@ The portable C11 clock is TIME_UTC, not a monotonic target performance counter.
 No disjoint GPU timer, busy-time, FPS gain or audio/cadence result is claimed.
 No glFinish or new live-game wait was added; synchronous readback is probe-only.
 
+## Approved execution continuation
+
+The entry checkpoint `1826a81` already contained Task 1/2 implementation commits
+`3f24172` and `cc5e2d2`. Their code was preserved and re-executed; this continuation
+adds copy/fill/reseed/same-valued palette writes (13..16), unsafe footprint decline
+(17), and an actual GPU decode-generation witness. Four additional bytes in the
+output SSBO retain this witness: the decode's invocation (0,0) atomically increments
+it once per rebuild. Readback must match the expected generation; skipping a
+same-valued rebuild now fails even though the resulting colors would be unchanged.
+The declared source-copy uses glCopyBufferSubData on disjoint ranges. Fill/reseed
+use committed bounded uploads, with full source comparison afterward. No claim
+is made about any production write observer or cache integration.
+
+Canonical compatibility now replays each of three prefixes in a fresh real owner,
+then uses its legal terminal stage boundary. Every full VRAM/handoff byte is
+compared at every checkpoint, not only the final state. Six 512-byte STORE events
+per reference/enhanced sequence are compared per diagonal (3,072 comparison bytes).
+The fallible shared helper returns the exact failed expression and closes its
+owner instead of aborting the target. A new mutation writes a real canonical GPU
+pixel through the unchanged upload seam and must fail the full-buffer comparison.
+The original private-source, STORE-last-byte and handoff-last-byte mutations remain.
+
+The standalone presenter owns its caller context's state explicitly. Host readback
+checks all 1,024 bytes of a 16x16 varied-color bitmap with the expected vertical
+orientation, proving nearest 1:1 display rather than filtered compositing. The
+Switch clock uses the installed libnx system counter; newlib's declared but
+unlinked timespec_get caused the first real target link to fail. Desktop timing
+remains C11 TIME_UTC; neither is a GPU elapsed/FPS measurement.
+
+The durable approved specification is now
+[anisotropic-filtering-probe.md](superpowers/specs/anisotropic-filtering-probe.md).
+For the separate target, installation/rollback and open hardware gates see
+[the standalone README](../switch/anisotropic-filter-probe/README.md).
+
 ## Reproduction and evidence
 
 Use the absolute Pillow-verified project Python before compiler PATH changes.

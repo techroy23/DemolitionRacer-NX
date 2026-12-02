@@ -23,7 +23,12 @@ typedef enum AnisotropicFilterProbeCase {
     ANISOTROPIC_FILTER_PROBE_STP = 9,
     ANISOTROPIC_FILTER_PROBE_WINDOW = 10,
     ANISOTROPIC_FILTER_PROBE_FEEDBACK = 11,
-    ANISOTROPIC_FILTER_PROBE_BUDGET = 12
+    ANISOTROPIC_FILTER_PROBE_BUDGET = 12,
+    ANISOTROPIC_FILTER_PROBE_SOURCE_COPY = 13,
+    ANISOTROPIC_FILTER_PROBE_SOURCE_FILL = 14,
+    ANISOTROPIC_FILTER_PROBE_RESEED = 15,
+    ANISOTROPIC_FILTER_PROBE_PALETTE_SAME_VALUE_WRITE = 16,
+    ANISOTROPIC_FILTER_PROBE_UNSAFE_FOOTPRINT = 17
 } AnisotropicFilterProbeCase;
 
 typedef enum AnisotropicFilterProbeStage {
@@ -44,7 +49,7 @@ typedef struct AnisotropicFilterProbeResults {
     int major_version, minor_version;
     AnisotropicFilterProbeStage compile_outcome, link_outcome, exercise_outcome;
     unsigned comparison_count, difference_count;
-    unsigned mip_difference_count;
+    unsigned mip_difference_count, gpu_decode_generations;
     unsigned cache_rebuilds, cache_hits, source_write_epoch, palette_write_epoch;
     unsigned canonical_comparison_bytes, decoded_texture_bytes;
     float applied_ratio;

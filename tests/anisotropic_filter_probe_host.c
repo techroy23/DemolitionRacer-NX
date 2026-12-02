@@ -16,11 +16,13 @@ static void negative_attach_shader(GLuint program,GLuint shader)
     if (!link_failure) glAttachShader(program,shader);
 }
 static int mutation_stale;
+static int mutation_same_value_stale, current_synthetic_case;
 static unsigned dispatch_invocations,actual_decode_dispatches;
 static void negative_dispatch(GLuint x,GLuint y,GLuint z)
 {
     unsigned sequence=dispatch_invocations++;
-    if (mutation_stale && sequence>=9 && sequence<18 && !(x==16 && y==8)) return;
+    if ((mutation_stale || (mutation_same_value_stale && current_synthetic_case==7)) &&
+        sequence>=9 && sequence<18 && !(x==16 && y==8)) return;
     if (x==32 && y==32) ++actual_decode_dispatches;
     glDispatchCompute(x,y,z);
 }
@@ -137,6 +139,7 @@ static int checked_run(const AnisotropicFilterProbeConfiguration *configuration,
     int compute_available=major>3 || (major==3 && minor>=1);
     if (compute_available) probe_compute_capture(&compute_before);
     dispatch_invocations=actual_decode_dispatches=0;
+    current_synthetic_case=configuration ? (int)configuration->synthetic_case : -1;
     int status = run_anisotropic_filter_probe(configuration, results);
     if (compute_available) {
         probe_compute_capture(&compute_after);
@@ -160,6 +163,24 @@ static int checked_run(const AnisotropicFilterProbeConfiguration *configuration,
 }
 #define run_anisotropic_filter_probe checked_run
 #include "anisotropic_filter_probe_compatibility.h"
+#include "anisotropic_filter_probe_display.h"
+static void verify_nearest_fixture_display(void)
+{
+    AnisotropicProbeDisplay display;
+    assert(open_anisotropic_probe_display(&display));
+    uint32_t input[16*16],output[16*16];
+    for(unsigned y=0;y<16;++y)for(unsigned x=0;x<16;++x)
+        input[y*16+x]=0xff000000u|(x*17u)|((y*17u)<<8)|(((x^y)*17u)<<16);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    glPixelStorei(GL_PACK_ALIGNMENT,4);glPixelStorei(GL_PACK_ROW_LENGTH,0);
+    glPixelStorei(GL_PACK_SKIP_PIXELS,0);glPixelStorei(GL_PACK_SKIP_ROWS,0);
+    assert(draw_anisotropic_probe_display(&display,input,16,16));
+    glReadPixels(0,0,16,16,GL_RGBA,GL_UNSIGNED_BYTE,output);
+    for(unsigned y=0;y<16;++y)assert(!memcmp(input+y*16,output+(15-y)*16,16*4));
+    assert(glGetError()==GL_NO_ERROR);
+    close_anisotropic_probe_display(&display);close_anisotropic_probe_display(&display);
+    printf("fixture-display=exact-nearest-1to1 bytes=1024\n");
+}
 
 static void retain_panel_result(unsigned synthetic_case,const AnisotropicFilterProbeResults *result)
 {
@@ -169,10 +190,10 @@ static void retain_panel_result(unsigned synthetic_case,const AnisotropicFilterP
            (unsigned long long)result->submission_nanoseconds,(unsigned long long)result->completed_nanoseconds,
            (unsigned long long)result->fixture_nanoseconds,
            result->resources_created,result->resources_deleted);
-    printf("case=%u stages=%d/%d/%d requested=%g effective=%g applied=%g source-bytes=%u decoded-bytes=%u\n",
+    printf("case=%u stages=%d/%d/%d requested=%g effective=%g applied=%g source-bytes=%u decoded-bytes=%u gpu-generations=%u\n",
            synthetic_case,result->compile_outcome,result->link_outcome,result->exercise_outcome,
            result->requested_ratio,result->effective_ratio,result->applied_ratio,
-           result->canonical_comparison_bytes,result->decoded_texture_bytes);
+           result->canonical_comparison_bytes,result->decoded_texture_bytes,result->gpu_decode_generations);
     const char *prefix=getenv("AF_PROBE_PANEL_PREFIX");
     if (prefix) {
         char path[1024];int length=snprintf(path,sizeof path,"%s-case-%u.rgba",prefix,synthetic_case);
@@ -191,6 +212,7 @@ int main(int argc, char **argv)
     mutation_no_anisotropy=mutation && !strcmp(mutation,"no-anisotropy");
     mutation_canonical=mutation && !strcmp(mutation,"canonical-pixel");
     mutation_stale=mutation && !strcmp(mutation,"stale-cache");
+    mutation_same_value_stale=mutation && !strcmp(mutation,"same-value-stale");
     const EGLAttrib attributes[] = {0x3203, strtol(argv[1], NULL, 0), EGL_NONE};
     EGLDisplay display = eglGetPlatformDisplay(0x3202, EGL_DEFAULT_DISPLAY, attributes);
     assert(display != EGL_NO_DISPLAY && eglInitialize(display, NULL, NULL));
@@ -415,6 +437,21 @@ int main(int argc, char **argv)
             retain_panel_result((unsigned)synthetic_case,&result);
         }
         first_diagonal=result;
+        /* New writer classes must invalidate an actual GPU decode, not just a
+         * CPU counter. Positive fixtures use fixed equal-depth reference. */
+        for (int synthetic_case=13; synthetic_case<=16; ++synthetic_case) {
+            request.synthetic_case=(AnisotropicFilterProbeCase)synthetic_case;
+            assert(run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS);
+            assert(result.cache_rebuilds==2 && result.cache_hits==1);
+            assert(result.gpu_decode_generations==2);
+            if (synthetic_case==13 || synthetic_case==14)
+                assert(memcmp(first_diagonal.panels,result.panels,sizeof result.panels));
+            else assert(!memcmp(first_diagonal.panels,result.panels,sizeof result.panels));
+            retain_panel_result((unsigned)synthetic_case,&result);
+        }
+        request.synthetic_case=(AnisotropicFilterProbeCase)17;
+        assert(run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_UNSUPPORTED);
+        assert(!strcmp(result.resource_failure_reason,"synthetic-unsafe-footprint"));
         for (int synthetic_case=5; synthetic_case<=7; ++synthetic_case) {
             request.synthetic_case=(AnisotropicFilterProbeCase)synthetic_case;
             assert(run_anisotropic_filter_probe(&request,&result)==ANISOTROPIC_FILTER_PROBE_PASS);
@@ -469,8 +506,16 @@ int main(int argc, char **argv)
         glUseProgram(0);glDeleteProgram(caller_program);
         glDeleteBuffers(3,caller_buffers);glDeleteTextures(2,caller_textures);glDeleteSamplers(1,&caller_sampler);
         glDeleteFramebuffers(2,caller_framebuffers);glDeleteVertexArrays(1,&caller_vao);
-        verify_canonical_compatibility(0);
-        verify_canonical_compatibility(1);
+        unsigned canonical_mutation=mutation && !strcmp(mutation,"replay-pixel") ? 1u :
+            mutation && !strcmp(mutation,"store-byte") ? 2u :
+            mutation && !strcmp(mutation,"handoff-byte") ? 3u : 0u;
+        char canonical_failure[256]={0};
+        for (unsigned diagonal=0;diagonal<2;++diagonal) {
+            int exact=verify_canonical_compatibility(diagonal,canonical_mutation,canonical_failure,sizeof canonical_failure);
+            if (!exact) fprintf(stderr,"canonical-failure=%s\n",canonical_failure);
+            assert(exact);
+        }
+        verify_nearest_fixture_display();
         assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
         assert(eglDestroyContext(display, compute_context));
     }

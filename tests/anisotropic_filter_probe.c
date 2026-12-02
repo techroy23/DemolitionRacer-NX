@@ -71,7 +71,7 @@ static int run_anisotropic_filter_probe_internal(const AnisotropicFilterProbeCon
     if (!isfinite(configuration->requested_ratio) || configuration->requested_ratio < 1.0f)
         return probe_failure(results, "invalid-requested-ratio");
     if (configuration->synthetic_case < ANISOTROPIC_FILTER_PROBE_CAPABILITY ||
-        configuration->synthetic_case > ANISOTROPIC_FILTER_PROBE_BUDGET)
+        configuration->synthetic_case > ANISOTROPIC_FILTER_PROBE_UNSAFE_FOOTPRINT)
         return probe_failure(results, "case-not-implemented");
     if (eglGetCurrentContext() == EGL_NO_CONTEXT || eglGetCurrentDisplay() == EGL_NO_DISPLAY)
         return probe_failure(results, "no-current-context");
