@@ -18,14 +18,15 @@ support and integration remain unverified. Checkpoint: `3ac79d7`.
 - [ ] Full configured host suite, old/new mutation gates and canonical parity;
   restore/check protection, update report and final artifact instructions.
 
-Latest tested commit: `9c5520b` (bounded saved-report diagnostics).
-Current microstep: tested sink integrated into standalone main/build; fresh
-`review-fixes/switch-build-reviewed` cross-build succeeds. Two saved-report tests
-pass both drivers, including oversized actual compiler logs with explicit inner
-truncation markers. Main also performs per-panel fresh writer-oracle checks and
-logs per-level GPU mip witnesses. No production source was modified.
-Next: package into NEW dist/anisotropic-filter-probe-reviewed, then full host suite,
-mutation/parity/protection gates; prior package remains protected.
+Latest tested commit: `c8ef8d9` (standalone sink/oracle integration).
+Current: clean reviewed NRO packaged; **43 host tests pass, no skips** including
+both ANGLE drivers, nine mutations per driver and actual saved diagnostic files.
+ELF64/AArch64, zero unresolved symbols/RomFS; source/package bytes match.
+NRO: `dist/anisotropic-filter-probe-reviewed/AnisotropicFilterProbe.nro`
+SHA256: `2f3b875a55a561aeb838c6a752b5a29a887202e8cfd43a7c135b033195fbcff0`
+Size: 5,926,968 bytes. Prior package/review evidence remains unchanged.
+Next: finish broad stable canonical regression/protection regate and correction
+report. Artifact is built, but final testable handoff waits for those gates.
 Blockers: none for local implementation; actual Switch execution is a later gate.
 Final testable NRO: pending; do not hand off the prior package as review-corrected.
 Evidence: `_build/evidence/anisotropic-filter-probe/review-fixes/`.
