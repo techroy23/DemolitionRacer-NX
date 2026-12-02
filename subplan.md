@@ -29,10 +29,13 @@ Final gates complete: broad stable 34-stream /183,254,160-byte parity, existing
 hooks/cache/presenter/native OT/flare regressions, full protected-manifest equality
 (7,174 files /6,040,580,072 bytes after exact generic-output restoration).
 Correction report: `_build/evidence/anisotropic-filter-probe/REVIEW-FIX-REPORT.md`.
-Next: parent hands off the verified separate NRO for actual hardware testing.
-No local implementation blocker or additional reviewer is pending.
-Blockers: none for local implementation; actual Switch execution is a later gate.
-Final testable NRO: **READY FOR HARDWARE TEST**, reviewed-package path/hash above.
-This means host/cross-build verified, not Switch-supported/tested. Do not use the prior package.
+Hardware evidence received: `dist/anisotropic-filter-probe-reviewed/AFProbe_2026-12-02_19-39-58_00.log`.
+Verified actual Switch GLES 3.2 / Mesa 20.1.0-rc3 / NV120 advertises and exercises hardware AF16.
+11 positive cases PASS; six intentionally unsafe cases decline; seven writer oracles exact.
+Both canonical diagonals pass full VRAM/STORE/handoff checks; report truncation/drops are zero.
+Next: narrow game integration plan for validated opaque track texture boundaries and cache invalidation.
+Game AF remains unimplemented. Visual quality, lifecycle and gameplay performance are not established by this log.
+User requests lower token use: reuse existing evidence; run only directly relevant correctness/build gates.
+Do not repeat broad suites or launch extra review/persona cycles without a specific risk or changed dependency.
 Evidence: `_build/evidence/anisotropic-filter-probe/review-fixes/`.
 Deferred M1: host TIME_UTC spans descriptive only, excluded from performance acceptance.
