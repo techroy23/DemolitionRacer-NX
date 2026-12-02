@@ -1,4 +1,9 @@
-# AF capability/lifecycle probe (Task 1)
+# AF capability/lifecycle probe (Task 1 historical contract)
+
+For the Task 2 compute renderer, current expanded contract and reproduction,
+see [anisotropic-filter-probe-compute.md](anisotropic-filter-probe-compute.md).
+The capability-only behavior below remains valid; Task 2 supplies the separately
+gated compute cases. Its full host log bound is now8192 bytes per backend.
 
 The design in `docs/superpowers/specs/anisotropic-filtering-design.md` is the
 verbatim approved design supplied by the parent. Its original “pending approval”

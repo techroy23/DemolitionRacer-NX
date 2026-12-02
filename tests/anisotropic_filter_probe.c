@@ -57,7 +57,9 @@ static int probe_lifecycle(AnisotropicFilterProbeResults *results)
     return ANISOTROPIC_FILTER_PROBE_NOT_EXERCISED;
 }
 
-int run_anisotropic_filter_probe(const AnisotropicFilterProbeConfiguration *configuration,
+#include "anisotropic_filter_probe_compute.h"
+
+static int run_anisotropic_filter_probe_internal(const AnisotropicFilterProbeConfiguration *configuration,
                                  AnisotropicFilterProbeResults *results)
 {
     if (!results) return ANISOTROPIC_FILTER_PROBE_FAILURE;
@@ -68,13 +70,14 @@ int run_anisotropic_filter_probe(const AnisotropicFilterProbeConfiguration *conf
     results->requested_ratio = configuration->requested_ratio;
     if (!isfinite(configuration->requested_ratio) || configuration->requested_ratio < 1.0f)
         return probe_failure(results, "invalid-requested-ratio");
-    if (configuration->synthetic_case != ANISOTROPIC_FILTER_PROBE_CAPABILITY)
+    if (configuration->synthetic_case < ANISOTROPIC_FILTER_PROBE_CAPABILITY ||
+        configuration->synthetic_case > ANISOTROPIC_FILTER_PROBE_BUDGET)
         return probe_failure(results, "case-not-implemented");
     if (eglGetCurrentContext() == EGL_NO_CONTEXT || eglGetCurrentDisplay() == EGL_NO_DISPLAY)
         return probe_failure(results, "no-current-context");
     if (glGetError() != GL_NO_ERROR) return probe_failure(results, "entry-gl-error");
     const GLubyte *version = glGetString(GL_VERSION);
-    if (!version) return probe_failure(results, "version-query-failed");
+    if (!version) { (void)glGetError(); return probe_failure(results, "version-query-failed"); }
     snprintf(results->version, sizeof results->version, "%s", (const char *)version);
     if (sscanf(results->version, "OpenGL ES %d.%d", &results->major_version, &results->minor_version) != 2 || results->major_version < 3) {
         results->status = ANISOTROPIC_FILTER_PROBE_UNSUPPORTED;
@@ -82,7 +85,7 @@ int run_anisotropic_filter_probe(const AnisotropicFilterProbeConfiguration *conf
     }
     const GLubyte *language = glGetString(GL_SHADING_LANGUAGE_VERSION);
     const GLubyte *renderer = glGetString(GL_RENDERER);
-    if (!language || !renderer) return probe_failure(results, "identity-query-failed");
+    if (!language || !renderer) { (void)glGetError(); return probe_failure(results, "identity-query-failed"); }
     snprintf(results->shading_language_version, sizeof results->shading_language_version, "%s", (const char *)language);
     snprintf(results->renderer, sizeof results->renderer, "%s", (const char *)renderer);
     GLint extension_count = 0;
@@ -91,7 +94,7 @@ int run_anisotropic_filter_probe(const AnisotropicFilterProbeConfiguration *conf
         return probe_failure(results, "extension-count-query-failed");
     for (GLint index = 0; index < extension_count; ++index) {
         const GLubyte *extension = glGetStringi(GL_EXTENSIONS, (GLuint)index);
-        if (!extension) return probe_failure(results, "extension-token-query-failed");
+        if (!extension) { (void)glGetError(); return probe_failure(results, "extension-token-query-failed"); }
         if (!strcmp((const char *)extension, "GL_EXT_texture_filter_anisotropic"))
             results->extension_advertised = 1;
     }
@@ -106,6 +109,17 @@ int run_anisotropic_filter_probe(const AnisotropicFilterProbeConfiguration *conf
         return probe_failure(results, "invalid-advertised-maximum");
     results->maximum_ratio = maximum;
     results->effective_ratio = fminf(configuration->requested_ratio, maximum);
+    if (configuration->synthetic_case != ANISOTROPIC_FILTER_PROBE_CAPABILITY)
+        return probe_compute(configuration,results);
     results->status = (AnisotropicFilterProbeStatus)probe_lifecycle(results);
     return results->status;
+}
+
+int run_anisotropic_filter_probe(const AnisotropicFilterProbeConfiguration *configuration,
+                                 AnisotropicFilterProbeResults *results)
+{
+    uint64_t start=probe_nanoseconds();
+    int status=run_anisotropic_filter_probe_internal(configuration,results);
+    if (results) results->fixture_nanoseconds=probe_nanoseconds()-start;
+    return status;
 }

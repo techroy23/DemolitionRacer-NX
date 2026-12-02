@@ -1,7 +1,8 @@
 #ifndef ANISOTROPIC_FILTER_PROBE_H
 #define ANISOTROPIC_FILTER_PROBE_H
 
-/* Capability/lifecycle phase only. PASS is reserved for future exercised cases. */
+#include <stdint.h>
+/* PASS requires exercised normalized compute sampling with a real AF delta. */
 typedef enum AnisotropicFilterProbeStatus {
     ANISOTROPIC_FILTER_PROBE_FAILURE = -1,
     ANISOTROPIC_FILTER_PROBE_UNSUPPORTED = 0,
@@ -10,7 +11,19 @@ typedef enum AnisotropicFilterProbeStatus {
 } AnisotropicFilterProbeStatus;
 
 typedef enum AnisotropicFilterProbeCase {
-    ANISOTROPIC_FILTER_PROBE_CAPABILITY = 0
+    ANISOTROPIC_FILTER_PROBE_CAPABILITY = 0,
+    ANISOTROPIC_FILTER_PROBE_OBLIQUE_DIAGONAL_0 = 1,
+    ANISOTROPIC_FILTER_PROBE_OBLIQUE_DIAGONAL_1 = 2,
+    ANISOTROPIC_FILTER_PROBE_EQUAL_DEPTH_DIAGONAL_0 = 3,
+    ANISOTROPIC_FILTER_PROBE_EQUAL_DEPTH_DIAGONAL_1 = 4,
+    ANISOTROPIC_FILTER_PROBE_PALETTE_WRITE = 5,
+    ANISOTROPIC_FILTER_PROBE_SOURCE_WRITE = 6,
+    ANISOTROPIC_FILTER_PROBE_SAME_VALUE_WRITE = 7,
+    ANISOTROPIC_FILTER_PROBE_TRANSPARENT = 8,
+    ANISOTROPIC_FILTER_PROBE_STP = 9,
+    ANISOTROPIC_FILTER_PROBE_WINDOW = 10,
+    ANISOTROPIC_FILTER_PROBE_FEEDBACK = 11,
+    ANISOTROPIC_FILTER_PROBE_BUDGET = 12
 } AnisotropicFilterProbeCase;
 
 typedef enum AnisotropicFilterProbeStage {
@@ -31,9 +44,18 @@ typedef struct AnisotropicFilterProbeResults {
     int major_version, minor_version;
     AnisotropicFilterProbeStage compile_outcome, link_outcome, exercise_outcome;
     unsigned comparison_count, difference_count;
+    unsigned mip_difference_count;
+    unsigned cache_rebuilds, cache_hits, source_write_epoch, palette_write_epoch;
+    unsigned canonical_comparison_bytes, decoded_texture_bytes;
+    float applied_ratio;
+    uint64_t submission_nanoseconds, completed_nanoseconds, fixture_nanoseconds;
+    /* Three 128x64 RGBA8 panels: nearest, trilinear AF1, trilinear requested AF.
+     * Raw 1:1 pixels; no presenter scaling or post-filtering. */
+    uint32_t panels[3*128*64];
     unsigned resources_created, resources_deleted;
     char version[128], shading_language_version[128], renderer[192];
     char resource_failure_reason[96];
+    char shader_diagnostic[512];
 } AnisotropicFilterProbeResults;
 
 /* Caller owns the current EGL context/display/surfaces and must keep them current
