@@ -357,3 +357,24 @@ first-race black interval, new AF prewarm/setup timings, cache hits, overruns an
 applied jobs/pixels. AF1-vs-AF16 optics/quality remain unproved. No hardware
 success, total startup gain or FPS claim. Report:
 `_build/evidence/track-af-integration/base-only/STARTUP-PREWARM-REPORT.md`.
+
+### User-authorized v0.2.6 release
+
+User explicitly accepted the tested startup-prewarm build and authorized source
+push plus GitHub release v0.2.6. No rebuild/version patch: runtime source remains
+`41580c5`, exact NRO SHA256
+`42857ba45540d6df0330485ce155e11bc03dda3491df83e71057110f4ad230f1`
+(10,363,905 bytes); internal application version remains 0.2.5, disclosed publicly.
+Accepted hardware log 20-11-04: visible AF warmup 5.732214 s, two open/configure
+spans 54.661/57.776 ms, AF setup 1.685/1.552 ms, both cache hits; 226,172 applied
+jobs /19,129,181 pixels, overflow/presentation failures=0, five audio-overruns per
+race, clean exit. One observed run, not universal lifecycle/optical/FPS proof.
+Incoming history was audited from remote base `812eb5c`; no binary/private game
+payload or detected credential. Existing tracked _build evidence is four human
+Markdown source reports, not generated artifacts. New release helpers/evidence,
+logs, binary and authentication remain local/ignored; credentials memory-only.
+Preserve unexpected user .gitignore edit uncommitted and the original six build
+directories. Only release docs are staged. Authorized publication uses atomic
+main+v0.2.6 fast-forward, checked draft/NRO allowlist, public latest/readback and
+credential-free download/hash verification. Numeric completion evidence/report:
+`_build/evidence/release-v0.2.6/RELEASE-REPORT.md`.

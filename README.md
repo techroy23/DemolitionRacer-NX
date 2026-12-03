@@ -4,7 +4,7 @@ This is an unofficial homebrew port of the US PlayStation game for the first-gen
 
 **The game is not included.** This repository contains reconstructed port code, not the original game's source code, disc image, or retail game assets. You must supply your own disc dump. The port runs on the Switch without a PlayStation emulator or BIOS.
 
-**New in v0.2.5:** Eligible solo races use [GPU rasterization with perspective correction](switch/graphics.md#solo-race-renderer) by default, reducing close-up texture skew on eligible track surfaces. No extra configuration files are needed. If you already have the port, replace only the NRO.
+**New in v0.2.6:** Optional hardware anisotropic filtering for validated opaque track surfaces, plus visible-startup shader preparation to avoid the measured cold first-race setup stall. Existing `ANISOTROPIC_FILTER: x16` requests are honored when eligible; OFF/absent keeps the previous path. Update by replacing only the NRO. See [release notes and exact binary identity](docs/releases/v0.2.6.md); the accepted binary is unchanged and still identifies itself internally as 0.2.5.
 
 ## 1. Make the `DATA` folder
 
@@ -56,9 +56,10 @@ Copy the [settings template](switch/settings.yaml) from the source ZIP, or downl
 | `CAR_LOD` | `STOCK` (default) or `EXTENDED` to keep the original near-car model visible a little farther away. |
 | `TRACK_DISTANCE` | `STOCK` (default) or `EXTENDED` to draw more of the already-loaded track where supported. |
 | `FPS_OVERLAY` | `false` (default) or `true`. Shows display submissions per second, not unique game frames. |
+| `ANISOTROPIC_FILTER` | OFF/absent keeps the previous path. `x16` requests driver-clamped hardware AF on validated opaque track surfaces; `x1` is a base-linear comparison control. Unsafe surfaces fall back. |
 | `LOG` | `false` disables log files. Otherwise choose `FATAL`, `ERROR`, `WARN`, `INFO`, `DEBUG`, or `TRACE`, from least to most detail. The template uses `DEBUG`; the built-in default is `INFO`. |
 
-All four car-detail/scenery-distance combinations retain the eligible solo GPU path and track perspective correction. `NEAREST`, `BILINEAR`, scaling and display worker do not gate it. Cars and unverified track packets remain affine; this does not promise correction on every polygon. The compatibility test build still needs Switch hardware comparison across the four combinations; see the [test matrix and producer audit](switch/extended-geometry-test.md). Anisotropic filtering, MSAA and tessellation are not released settings.
+All four car-detail/scenery-distance combinations retain the eligible solo GPU path and track perspective correction. `NEAREST`, `BILINEAR`, scaling and display worker do not gate it. Cars and unverified track packets remain affine; this does not promise correction on every polygon. The compatibility test build still needs Switch hardware comparison across the four combinations; see the [test matrix and producer audit](switch/extended-geometry-test.md). MSAA and tessellation remain unsupported and ignored. Track AF is presentation-only and conservatively gated; it does not filter cars/HUD or promise AF on every surface. Hardware AF16-versus-AF1 optical improvement and atlas-border quality are not universally established.
 
 When updating, replace only the NRO and keep your existing `settings.yaml`, `DATA/`, and `SAVE/`. Missing settings use their defaults, so you can add new options without replacing the file.
 

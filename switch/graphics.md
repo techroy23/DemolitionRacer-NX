@@ -14,20 +14,26 @@ Perspective correction uses projection depth for eligible textured track triangl
 
 Use `LOG: INFO` or `DEBUG` and check the dated log for race eligibility, platform readiness/reason, effective geometry/filter/worker/scale settings, actual GPU ownership, any stock handoff, and `borrowed-texture` counts. Submissions do not measure scanout or corrected pixels. For a stock comparison with the same route, camera, and settings, use v0.2.4. See the [OLED evidence](../PLAN.MD#v025-release-evidence) for historical tests. The extended-combination compatibility change has host ANGLE OpenGL/Vulkan fixture evidence, not a new Switch hardware run. In released v0.2.5, `ANISOTROPIC_FILTER`, `MSAA` and `TESSELLATION` are not supported settings; unknown keys are ignored, not enabled features.
 
-### Experimental base-only track AF candidate (not a release)
+### Track anisotropic filtering (v0.2.6)
 
-`dist/track-af-base-only-test/` contains an isolated candidate and its README.
-Only this candidate wires the existing `ANISOTROPIC_FILTER` key to hardware AF
-on validated opaque track/depth packets. OFF/absent preserves the current path;
-`x1` is a separate base-linear comparison control. No YAML/default changes.
-It uses one GPU-decoded periodic page/CLUT color field, `textureGrad`, LINEAR
-base-only sampling and strict whole-domain zero/STP rejection; atlas-border
-mixing remains a visual risk. MSAA/TESSELLATION remain ignored, cars/HUD unchanged.
-Bounded END diagnostics separate requested/clamped support from applied coverage;
-no coverage means all-fallback, not effective AF16. Host checks and clean package
-verification pass; actual Switch base-only effect, live coverage, border quality,
-matched performance/audio and lifecycle remain unverified. See
-[the integration plan](../docs/superpowers/plans/track-anisotropic-filtering-integration.md).
+The release honors the existing `ANISOTROPIC_FILTER` key on validated opaque
+track/depth packets. OFF/absent preserves the current path; `x1` is a separate
+base-linear comparison control. No YAML/default changes. It uses one GPU-decoded
+periodic page/CLUT color field, `textureGrad`, LINEAR base-only sampling and strict
+whole-domain zero/STP rejection; atlas-border mixing remains a visual risk.
+MSAA/TESSELLATION stay ignored and cars/HUD unchanged. Canonical affine VRAM,
+guest STORE and feedback remain separate from presentation colors.
+
+Requested AF programs now prepare during the visible launcher splash, which can
+last longer than five seconds. An accepted Switch OLED run recorded both races'
+AF cache hits, 54.661/57.776 ms opening and 1.685/1.552 ms AF setup; real applied
+track coverage was nonzero. This is not a universal performance/audio/lifecycle
+or AF16-versus-AF1 optical guarantee. Bounded END diagnostics distinguish support
+from applied coverage; zero coverage is all-fallback, not effective AF16.
+
+The release preserves the exact accepted binary (internal version 0.2.5), with
+runtime source `41580c5`. See [v0.2.6 notes and SHA-256](../docs/releases/v0.2.6.md)
+and the [integration plan](../docs/superpowers/plans/track-anisotropic-filtering-integration.md).
 
 ## Original framebuffer path
 
