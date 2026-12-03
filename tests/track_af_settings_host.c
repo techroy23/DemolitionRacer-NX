@@ -10,6 +10,8 @@ int main(int argc,char **argv){
     assert(diagnostics_track_af_request(&s)==0 && !diagnostics_setting_line(&s,7,line,sizeof line));
     s=parse(argv[1],"ANISOTROPIC_FILTER: x16\n");assert(diagnostics_track_af_request(&s)==16);
     assert(diagnostics_setting_line(&s,7,line,sizeof line));assert(strstr(line,"pending-context") && strstr(line,"unmeasured"));
+    s=parse(argv[1],"ANISOTROPIC_FILTER: x1\n");assert(diagnostics_track_af_request(&s)==1);
+    assert(diagnostics_setting_line(&s,7,line,sizeof line) && strstr(line,"requested=x1"));
     s=parse(argv[1],"LOG: false\nANISOTROPIC_FILTER: x32\nMSAA: x4\nTESSELLATION: x2\n");
     assert(s.level==DIAGNOSTICS_OFF && diagnostics_track_af_request(&s)==32);
     assert(diagnostics_setting_line(&s,8,line,sizeof line) && strstr(line,"ignored"));

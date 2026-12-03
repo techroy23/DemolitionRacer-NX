@@ -27,9 +27,10 @@ const char *diagnostics_level_name(DiagnosticLevel level)
 /* Sanitized legacy request vocabulary: AF is optional base-only runtime policy;
  * MSAA/TESSELLATION remain diagnostic-only and ignored. */
 static const char *const unsupported_keys[] = {"ANISOTROPIC_FILTER", "MSAA", "TESSELLATION"};
-static const char *const unsupported_values[] = {"absent", "OFF", "x2", "x4", "x8", "x16", "x32", "unrecognized", "malformed", "duplicate"};
+static const char *const unsupported_values[] = {"absent", "OFF", "x2", "x4", "x8", "x16", "x32", "unrecognized", "malformed", "duplicate", "x1"};
 unsigned diagnostics_track_af_request(const DiagnosticSettings *settings) {
     unsigned code=settings?settings->unsupported_requests[0]:0;
+    if(code==10u)return 1u; /* Base-linear control, not an anisotropic effect claim. */
     return code>=2u && code<=6u ? 1u<<(code-1u) : 0u;
 }
 
@@ -46,7 +47,7 @@ bool diagnostics_setting_line(const DiagnosticSettings *c, unsigned index, char 
         if (code>=sizeof unsupported_values/sizeof *unsupported_values) code=7;
         if(index==7) {
             written=snprintf(line,capacity,"ANISOTROPIC_FILTER: requested=%s runtime=%s",
-                unsupported_values[code],code>=2 && code<=6?
+                unsupported_values[code],((code>=2 && code<=6) || code==10)?
                 "pending-context; base-only; applied coverage unmeasured":"OFF");
             return written>=0 && (size_t)written<capacity;
         }
@@ -93,6 +94,7 @@ static bool parse_unsupported(char *key, DiagnosticSettings *c)
         c->unsupported_requests[i]=7;
         for (unsigned code=1;code<=6;++code)
             if (!strcmp(value,unsupported_values[code])) c->unsupported_requests[i]=code;
+        if(i==0 && !strcmp(value,"x1"))c->unsupported_requests[i]=10;
         return true;
     }
     return false;

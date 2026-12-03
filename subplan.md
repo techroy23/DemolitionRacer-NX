@@ -236,6 +236,16 @@ The producer fixture uses synthetic texture/geometry through original code;
 this is not a claim of measured retail-route AF coverage on Switch.
 Ruling: retain prior base-policy evidence, direct new final outputs to base-only
 and package only `dist/track-af-base-only-test/` (newest user instruction).
-Current microstep: explicit tested runtime/counter source-test commit, then one
-original-shader OFF differential and fresh isolated clean Switch build. No
-YAML/assets/generic outputs/stable package edits; no hardware/FPS claim.
+Current outcome: runtime/counter commit `6505221` tested; isolated program-cache
+regressions PASS on both drivers with -Wall/-Wextra/-Werror, no generic outputs
+changed (`base-only/program-cache-01/`). Original producer AF tests also verify
+one bounded END summary enabled, none when disabled, including drained END.
+Added explicit `ANISOTROPIC_FILTER: x1` AF1 base-linear control for a future exact
+hardware comparison without another NRO build; existing x16 files/defaults are
+not edited. Settings assertion observed RED (x1 returned OFF) then GREEN
+(`base-only/settings-4xzq46es/`). This is a control, not an AF-effect claim.
+Current microstep: small tested AF1 parsing/control commit, then frozen-source
+original-shader 34-stream OFF differential and isolated clean Switch build.
+Default Python has no Pillow; verified existing native Python 3.14.9 venv imports
+PIL.Image and will be used for artwork. No install, user YAML, asset or stable
+package changes; no hardware/FPS claim.
