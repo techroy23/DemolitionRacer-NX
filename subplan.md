@@ -150,3 +150,35 @@ live packet/depth, complete opaque footprint and cache-coverage gates unproved.
 Current microstep: human report/plan/subplan docs commit (this commit), explicit
 paths only; private numeric output and generated helper unstaged. Stop here,
 before Task 2; no production/settings/NRO changes.
+
+### Approved page 29 /CLUT 350 layout-policy investigation
+
+- [x] Verified HEAD `eb8df7e`, empty index and no tracked modifications; existing
+  six untracked output directories preserved. Documentation-only investigation:
+  no helper edits, asset reads, section re-decodes, builds or tests required.
+- [x] Trace exact VRM/LEVEL configuration, circuit-loader and face-producer read
+  paths; compare canonical window/page/CLUT fetch semantics with the existing
+  projective presentation branch.
+- [x] Read official EXT anisotropy and ES textureGrad references for the narrow
+  non-mip/explicit-gradient question. Complete mips are the selected high-quality
+  plan, not a universal prerequisite for all hardware anisotropic filtering.
+- [x] Save bounded source guide, distinguish address-field filtering policy from
+  artist-intended image ownership, present two concrete design decisions.
+- [x] Update plan gate and commit human findings/subplan only; stop before code.
+Outcome: no independent packing/gutter/rectangle rule evidenced in this selected
+chain; source-defined periodic address field is nevertheless complete. Asset
+ownership is required by the current no-atlas-mixing promise, not by all AF APIs.
+Report: `_build/evidence/track-af-integration/layout/LAYOUT-REPORT.md`.
+Recommended first decision A: opt-in base-only textureGrad address-field policy,
+full actual-domain zero/STP-free gate, mandatory nonzero track application and
+AF-vs-AF1 effect. Possible zero eligibility/effect must stop honestly. Decision B:
+explicit whole-page mip field, with a separate required approval if neighboring
+RGB zero/STP categories may mix while canonical coverage/masks stay exact; visual
+fringe/atlas risks documented. Either changes the old author-boundary promise;
+neither is authorized for implementation here. Retaining old strict contract is
+also an explicit choice. No unbounded descriptor-search or repeated decode next.
+Current microstep: documentation commit (this commit), explicit three markdown
+paths; Task 1 remains partial under unchanged contract, Tasks 2–4 blocked.
+No tests needed/run (no parser/code changes); no new DATA/DISC reads, helper,
+asset hash measurements, section decodes or hardware probes. Prior evidence/hashes
+reused; no production/settings/NRO changes.
