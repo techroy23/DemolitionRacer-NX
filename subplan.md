@@ -194,7 +194,7 @@ reused; no production/settings/NRO changes.
 - [x] Full private capture seed inspection: eight of 12 known original section-0
   page/CLUT domains are entirely opaque; four contain STP and must decline.
   No persistent-rejection proof needed: decisive all-reject stop condition is false.
-- [ ] Implement bounded module/changed-path gates before experimental candidate.
+- [x] Implement bounded module/changed-path gates before experimental candidate.
 Current outcome: focused test initially RED for missing fixture, now PASS.
 OpenGL ANGLE AF1-vs-AF16 differs at 4,461/8,192 pixels; Vulkan at 3,590/8,192.
 Both AF1 controls exact; all 65,536 wrapped centers exact, full source SSBO exact,
@@ -273,3 +273,26 @@ unchanged. No repeat broad suite or standalone probe. Required initial code
 checkpoints `a99c894`/`4730a67` remain recorded; no user settings edits.
 Next gate: final candidate package checks, then matched hardware AF1/AF16 effect,
 nonzero validated live-track coverage, borders, two-race/results and lifecycle.
+
+### Local candidate delivered; hardware acceptance remains open
+
+- [x] Tested cache fix committed `77c17ac`; final clean isolated Switch build
+  `base-only/cache-reset-final-02/` exits 0 with no warning:/error: matches.
+- [x] ELF64/AArch64, zero undefined symbols and RomFS, exact embedded AF shader,
+  required runtime symbols and package/build byte equality verified.
+- [x] `dist/track-af-base-only-test/` contains only NRO+README. Final SHA256:
+  `183032e11292807d3c6d97d751c5437f1c69c6d333b7c1595be825f5fdff2fd9`.
+  Source is `77c17ac`; documentation-only delivery commit does not alter binary.
+- [x] Final build selected-file before/after hashes unchanged (DATA, private
+  capture, reviewed probe, original switch/build NRO, icon/splash). Previous
+  staging candidate backed up; prior evidence/builds and user YAML preserved.
+- [x] Spec, integration plan and graphics note distinguish candidate from release.
+  Detailed proof/commits/limitations:
+  `_build/evidence/track-af-integration/base-only/BASE-ONLY-REPORT.md`.
+Current microstep: local qualification/package COMPLETE; no further local test,
+probe or metadata cycle needed. Latest tested production commit `77c17ac`.
+Next gate: user's matched Switch run with existing x16/settings, actual nonzero
+validated applied jobs/pixels, independent AF1-versus-AF16 optical effect, atlas
+borders, startup/results/repeat and lifecycle/audio/cost. No target/FPS claim.
+No local blocker; AF feature acceptance is PENDING hardware, not all-fallback
+success. No push/tag/release/install or stable-NRO/settings replacement.

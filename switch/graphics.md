@@ -12,7 +12,22 @@ Recoverable failures keep or restore the stock path. If the renderer cannot guar
 
 Perspective correction uses projection depth for eligible textured track triangles and quads, including near subdivision leaves, unsplit near parents and the bounded extended-distance pass. Invalid, saturated, untagged or capacity-limited projections remain affine. Car models retain their original affine mapping; extended car detail does not disable track correction. This is not an all-polygons guarantee. Corrected texels affect only the displayed image: texture feedback, game-visible VRAM reads, and handoff to the stock renderer retain stock affine values. This does not change physics, the camera, or draw distance.
 
-Use `LOG: INFO` or `DEBUG` and check the dated log for race eligibility, platform readiness/reason, effective geometry/filter/worker/scale settings, actual GPU ownership, any stock handoff, and `borrowed-texture` counts. Submissions do not measure scanout or corrected pixels. For a stock comparison with the same route, camera, and settings, use v0.2.4. See the [OLED evidence](../PLAN.MD#v025-release-evidence) for historical tests. The extended-combination compatibility change has host ANGLE OpenGL/Vulkan fixture evidence, not a new Switch hardware run. `ANISOTROPIC_FILTER`, `MSAA` and `TESSELLATION` are not supported release settings; unknown keys are ignored, not enabled features.
+Use `LOG: INFO` or `DEBUG` and check the dated log for race eligibility, platform readiness/reason, effective geometry/filter/worker/scale settings, actual GPU ownership, any stock handoff, and `borrowed-texture` counts. Submissions do not measure scanout or corrected pixels. For a stock comparison with the same route, camera, and settings, use v0.2.4. See the [OLED evidence](../PLAN.MD#v025-release-evidence) for historical tests. The extended-combination compatibility change has host ANGLE OpenGL/Vulkan fixture evidence, not a new Switch hardware run. In released v0.2.5, `ANISOTROPIC_FILTER`, `MSAA` and `TESSELLATION` are not supported settings; unknown keys are ignored, not enabled features.
+
+### Experimental base-only track AF candidate (not a release)
+
+`dist/track-af-base-only-test/` contains an isolated candidate and its README.
+Only this candidate wires the existing `ANISOTROPIC_FILTER` key to hardware AF
+on validated opaque track/depth packets. OFF/absent preserves the current path;
+`x1` is a separate base-linear comparison control. No YAML/default changes.
+It uses one GPU-decoded periodic page/CLUT color field, `textureGrad`, LINEAR
+base-only sampling and strict whole-domain zero/STP rejection; atlas-border
+mixing remains a visual risk. MSAA/TESSELLATION remain ignored, cars/HUD unchanged.
+Bounded END diagnostics separate requested/clamped support from applied coverage;
+no coverage means all-fallback, not effective AF16. Host checks and clean package
+verification pass; actual Switch base-only effect, live coverage, border quality,
+matched performance/audio and lifecycle remain unverified. See
+[the integration plan](../docs/superpowers/plans/track-anisotropic-filtering-integration.md).
 
 ## Original framebuffer path
 

@@ -20,9 +20,36 @@ Original Task 1 below records historical metadata evidence; do not repeat it or 
 
 **Spec:** `docs/superpowers/specs/anisotropic-filtering-probe.md` (stage 2); approved probe plan `docs/superpowers/plans/anisotropic-filtering-probe.md`. Source/line evidence and open questions: `_build/evidence/track-af-integration/PLAN-EVIDENCE.md` at `cd7a47d`.
 
+## Local qualification outcome (current)
+
+- [x] Discriminator PASS: base-only AF16 versus base-linear AF1 differs on both
+  ANGLE backends (4,461 and 3,590 /8,192 pixels); exact wrapped centers and
+  canonical source. Eight/12 original-section material domains are opaque in
+  the full existing capture seed. This is not live depth/epoch provenance.
+- [x] Bounded module/runtime implemented: one 262,144-byte image +544-byte SSBO,
+  one rebuild/accepted OT; existing producer/depth validation, zero window,
+  current whole-domain category reduction, conservative same-value all-writer
+  invalidation, canonical feedback/STORE/handoff and borrowed state preserved.
+  Targeted original-producer AF1/AF16 fixtures prove nonzero applied pixels and
+  different RGBA hashes on both hosts; synthetic textures, not retail coverage.
+- [x] Runtime reporting/settings tests and OFF regression PASS. Frozen OFF diff
+  versus `3af34f3`: 34 streams /183,254,160 bytes on two backends. Later change
+  `77c17ac` resets only AF-requested cached uniforms; shared/OFF raster unchanged.
+  Poisoned-cache serial-upload assertion observed RED then GREEN. Native same-
+  value primitive/fill/copy/upload plus one-rebuild fallback checks pass.
+- [x] Clean candidate at `dist/track-af-base-only-test/` contains NRO+README only.
+  Source `77c17ac`; ELF64/AArch64, zero undefined symbols/RomFS, exact embedded
+  AF shader and package/build identity. SHA256
+  `183032e11292807d3c6d97d751c5437f1c69c6d333b7c1595be825f5fdff2fd9`.
+  Evidence/report: `_build/evidence/track-af-integration/base-only/BASE-ONLY-REPORT.md`.
+- [ ] Actual Switch base-only AF1/AF16 visible difference AND nonzero validated
+  live-track applied jobs/pixels; atlas-border assessment, matched cost/audio,
+  first-section startup, race/results/repeat and context/lifecycle acceptance.
+  This is an experimental qualification candidate, not a completed AF feature.
+
 ## Global Constraints
 
-- Sole checkout `C:/Users/An2Kin/Desktop/DRACER`; local explicit-path commits only. No push/tag/release. This delivery is documentation only; **approval required before production code or a new NRO**, then the required empty checkpoint before code.
+- Sole checkout `C:/Users/An2Kin/Desktop/DRACER`; local explicit-path commits only. No push/tag/release. The initial delivery was documentation-only; user approval of policy A authorized the bounded implementation and isolated experimental NRO. Required pre-code checkpoints are recorded above/in root subplan; no stable package replacement.
 - Preserve DATA, DISC, SAVE, pack, dist, original_build, existing outputs/logs, TODO and the user's settings/defaults. Isolate future test/build outputs or restore generic outputs byte-exactly. Update root `subplan.md` per meaningful step.
 - Switch AF16 capability gate is DONE: reuse `dist/anisotropic-filter-probe-reviewed/AFProbe_2026-12-02_19-39-58_00.log`. Do not repeat the probe or the unrelated 43-test suite.
 - Canonical affine packed VRAM, fresh full 512-byte guest STORE, feedback, handoff/failure latch, original OT ordering/diagonals, mask/STP/alpha semantics remain unchanged. Never feed enhanced colors back.
@@ -30,8 +57,8 @@ Original Task 1 below records historical metadata evidence; do not repeat it or 
 
 ## Review Focus
 
-- Atlas ambiguity/wrap/window: image ownership and addressing must be proved, never inferred from packet UV extrema (Task 1).
-- Same-valued source/CLUT writers: stale mips cannot survive any dependency write (Task 2).
+- Artist atlas border mixing is an acknowledged policy-A risk; never infer asset boundaries from UV extrema. Historical image/island gates below are superseded.
+- Same-valued source/CLUT writers: stale decoded base colors cannot survive any dependency write (current bounded module).
 - Shared upload/tile buffers and borrowed GL state: decode cannot clobber queued jobs or caller bindings (Task 2).
 - Equal-depth tags, transparent/STP, masks and later feedback: fallback preserves existing presentation and canonical order (Task 3).
 - Exhaustion/context loss/settings: truthful effective coverage, bounded work and safe teardown, not silent AF16 with zero application (Task 4).

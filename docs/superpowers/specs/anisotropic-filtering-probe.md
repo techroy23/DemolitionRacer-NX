@@ -1,6 +1,6 @@
 # Presentation-only hardware anisotropic filtering
 
-Status: stage-2 policy A approved by the user; front-loaded base-only effect and real-material categorical qualification precede renderer integration. Probe capability gate is DONE. Original mip-backed probe evidence is retained.
+Status: approved stage-2 policy A implemented as an experimental local candidate; host effect/correctness and clean Switch packaging pass. Actual Switch base-only effect, nonzero live-track coverage, quality/performance and lifecycle remain acceptance gates. Probe capability gate is DONE; original mip-backed evidence is retained.
 
 ## Selected approach
 The user selected anisotropic filtering first. Retain ordered compute. Stage 1 used decoded mipmapped color textures; approved stage-2 policy A uses the full periodic PS1 256x256 color address domain, textureGrad, BASE_LEVEL=MAX_LEVEL=0 and LINEAR non-mip min/mag, with an AF1 control and runtime-max clamp. No mips, manual taps, final-screen substitute, MSAA, tessellation, API replacement or CPU shadow raster.
