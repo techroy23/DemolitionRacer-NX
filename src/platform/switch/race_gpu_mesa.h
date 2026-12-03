@@ -1,6 +1,7 @@
 #ifndef DRACER_RACE_GPU_MESA_H
 #define DRACER_RACE_GPU_MESA_H
 #include "replay.h"
+#include "race_track_af.h"
 #include "race_gpu_store.h"
 #include "race_api_trace.h"
 #include "race_startup_trace.h"
@@ -22,6 +23,10 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective);
 /* Generation zero retains uncached ownership for non-presenter callers. */
 Gpu *race_gpu_mesa_open_generation(bool perspective, uint64_t generation);
 bool race_gpu_mesa_prepare(bool perspective, uint64_t generation);
+/* Before seed; failure retains stable rendering. No settings I/O. */
+bool race_gpu_mesa_configure_track_af(Gpu *, unsigned requested);
+/* Exceptional END-only counters; caller skips when logging is OFF. */
+bool race_gpu_mesa_track_af_report(Gpu *, RaceTrackAfReport *);
 /* Called before EGL unbind/destruction even when presenter readiness is lost.
  * Returns false for an outstanding race borrow; caller must not destroy EGL. */
 bool race_gpu_mesa_release_generation(uint64_t generation);

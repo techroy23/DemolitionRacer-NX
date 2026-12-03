@@ -12,6 +12,8 @@
 #endif
 #include "live_raster.inc"
 #include "live_scanout.inc"
+#include "race_track_af_shaders.h"
+_Static_assert(MAX_JOBS==4096u,"AF job witness capacity must match shader");
 
 enum { VRAM_BUFFER, JOB_BUFFER, INPUT_BUFFER, STAGING_BUFFER, DISPLAY_OVERRIDE_BUFFER, BUFFER_COUNT };
 struct Gpu {
@@ -31,6 +33,7 @@ struct Gpu {
     RaceApiTrace api_trace;
     TileSchedule tiles; /* Reusable, zero-initialized mask scratch; not on the game stack. */
     uint32_t *boundary;
+    RaceTrackAf af;
 };
 
 #define report(...) fprintf(stderr,__VA_ARGS__)
@@ -116,21 +119,34 @@ static const GLenum pack_fields[]={GL_PACK_ALIGNMENT,GL_PACK_ROW_LENGTH,GL_PACK_
 #define COUNT(a) (sizeof(a)/sizeof(*(a)))
 typedef struct { GLint name; GLint64 offset, size; } StorageBinding;
 typedef struct {
-    StorageBinding indexed[4];
+    StorageBinding indexed[5];
     unsigned indexed_count;
     GLint storage, program, vao, read_fbo, draw_fbo, renderbuffer, texture, pack, copy_read, copy_write;
     GLint viewport[4], pack_state[COUNT(pack_fields)];
     GLboolean mask[4], enabled[COUNT(capabilities)];
+    bool af;
+    GLint active_texture, af_texture, af_sampler, af_image[6];
 } SavedGraphicsState;
 
-static bool capture_graphics_state(SavedGraphicsState *s, bool perspective) {
+static bool capture_graphics_state_af(SavedGraphicsState *s, bool perspective, bool af) {
     api_scope=api_store?RACE_API_STORE_CAPTURE:RACE_API_CAPTURE;
     if (!check_gl("preexisting context error")) return false;
     GLboolean feedback=0;
     CPU_VOID(GetBooleanv,glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback));
     if(feedback) return false;
     CPU_VOID(GetIntegerv,glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING,&s->storage));
-    s->indexed_count=perspective?4u:3u;
+    s->af=af;
+    s->indexed_count=af?5u:perspective?4u:3u;
+    if(af) {
+        glGetIntegerv(GL_ACTIVE_TEXTURE,&s->active_texture);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&s->af_texture);
+        glGetIntegerv(GL_SAMPLER_BINDING,&s->af_sampler);
+        const GLenum names[]={GL_IMAGE_BINDING_NAME,GL_IMAGE_BINDING_LEVEL,GL_IMAGE_BINDING_LAYERED,
+            GL_IMAGE_BINDING_LAYER,GL_IMAGE_BINDING_ACCESS,GL_IMAGE_BINDING_FORMAT};
+        for(unsigned i=0;i<6;++i)glGetIntegeri_v(names[i],0,&s->af_image[i]);
+        glActiveTexture((GLenum)s->active_texture);
+    }
     for(unsigned i=0;i<s->indexed_count;++i) {
         CPU_VOID(GetIntegeri_v,glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING,i,&s->indexed[i].name));
         CPU_VOID(GetInteger64i_v,glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_START,i,&s->indexed[i].offset));
@@ -151,7 +167,18 @@ static bool capture_graphics_state(SavedGraphicsState *s, bool perspective) {
     for(unsigned i=0;i<COUNT(capabilities);++i) s->enabled[i]=CPU_VALUE(IsEnabled,glIsEnabled(capabilities[i]));
     return check_gl("capture context state");
 }
+/* Preserve the original helper interface used by private OFF parity fixtures. */
+static bool capture_graphics_state(SavedGraphicsState *s,bool perspective) {
+    return capture_graphics_state_af(s,perspective,false);
+}
 static bool restore_graphics_state(const SavedGraphicsState *s) {
+    if(s->af) {
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,(GLuint)s->af_texture);
+        glBindSampler(0,(GLuint)s->af_sampler);
+        const GLint *i=s->af_image;
+        glBindImageTexture(0,(GLuint)i[0],i[1],(GLboolean)i[2],i[3],(GLenum)i[4],(GLenum)i[5]);
+        glActiveTexture((GLenum)s->active_texture);
+    }
     api_scope=api_store?RACE_API_STORE_RESTORE:RACE_API_RESTORE;
     for(unsigned i=0;i<s->indexed_count;++i) {
         StorageBinding b=s->indexed[i];
@@ -192,7 +219,8 @@ static bool context_current(const Gpu *gpu) {
 static bool begin_operation(Gpu *gpu,SavedGraphicsState *s) {
     if (!gpu || gpu->failed || gpu->drained) return false;
     const uint64_t start=now_ns();
-    if (context_current(gpu) && capture_graphics_state(s,gpu->perspective)) {
+    if (context_current(gpu) && (gpu->af.capture?capture_graphics_state_af(s,gpu->perspective,true):
+                                 capture_graphics_state(s,gpu->perspective))) {
         gpu->counts.capture_ns+=now_ns()-start;
         return true;
     }
@@ -234,11 +262,12 @@ typedef struct PreparedProgram {
     EGLContext context;
     const char *source;
     GLuint program;
+    GLuint af_decode;
     GLint batch_configuration;
     unsigned borrows;
     enum { PROGRAM_EMPTY, PROGRAM_READY, PROGRAM_FAILED } state;
 } PreparedProgram;
-static PreparedProgram prepared_programs[2];
+static PreparedProgram prepared_programs[3];
 
 static bool compute_capabilities(bool perspective) {
     GLint major=0,minor=0,alignment=0,bindings=0,groups=0;
@@ -252,10 +281,10 @@ static bool compute_capabilities(bool perspective) {
     return alignment>0 && !(sizeof(Job)%(unsigned)alignment) && bindings>=(perspective?4:3) &&
         groups>=(GLint)TILE_COUNT && clean;
 }
-static PreparedProgram *prepare_program(bool perspective,uint64_t generation) {
+static PreparedProgram *prepare_program_variant(bool perspective,uint64_t generation,bool af) {
     if (!generation || eglGetCurrentContext()==EGL_NO_CONTEXT) return NULL;
-    PreparedProgram *p=&prepared_programs[perspective?1:0];
-    const char *source=perspective?shader_source_perspective:shader_source;
+    PreparedProgram *p=&prepared_programs[af?2:perspective?1:0];
+    const char *source=af?shader_source_perspective_af:perspective?shader_source_perspective:shader_source;
     const EGLContext context=eglGetCurrentContext();
     const EGLDisplay display=eglGetCurrentDisplay();
     if (p->generation!=generation || p->context!=context || p->display!=display || p->source!=source) {
@@ -271,15 +300,19 @@ static PreparedProgram *prepare_program(bool perspective,uint64_t generation) {
         if (compute_capabilities(perspective)) {
             startup_role="raster-compute";
             GLuint program=link_program(GL_COMPUTE_SHADER,source,NULL);
+            GLuint decode=af?link_program(GL_COMPUTE_SHADER,track_af_decode_source,NULL):0;
             GLint location=program?glGetUniformLocation(program,"batchConfiguration"):-1;
             bool clean=check_gl("prepare compute program");
-            if (program && location>=0 && clean) {
-                p->program=program; p->batch_configuration=location; p->state=PROGRAM_READY;
-            } else if (program) glDeleteProgram(program);
+            if (program && (!af || decode) && location>=0 && clean) {
+                p->program=program; p->af_decode=decode; p->batch_configuration=location; p->state=PROGRAM_READY;
+            } else { if(program)glDeleteProgram(program);if(decode)glDeleteProgram(decode); }
         }
     }
     race_startup_span(&startup_open,"compute-cache",p->state!=PROGRAM_READY?"failed":cache_miss?"miss-inclusive":"hit",acquire_start,now_ns());
     return p->state==PROGRAM_READY?p:NULL;
+}
+static PreparedProgram *prepare_program(bool perspective,uint64_t generation) {
+    return prepare_program_variant(perspective,generation,false);
 }
 bool race_gpu_mesa_prepare(bool perspective,uint64_t generation) {
     /* Separate warmup trace from race acquisition; no GL state mutation, seed,
@@ -289,13 +322,15 @@ bool race_gpu_mesa_prepare(bool perspective,uint64_t generation) {
 }
 bool race_gpu_mesa_release_generation(uint64_t generation) {
     if (!generation) return true;
-    for(unsigned i=0;i<2;++i)
+    for(unsigned i=0;i<3;++i)
         if (prepared_programs[i].generation==generation && prepared_programs[i].borrows) return false;
-    for(unsigned i=0;i<2;++i) {
+    for(unsigned i=0;i<3;++i) {
         PreparedProgram *p=&prepared_programs[i];
         if (p->generation!=generation) continue;
-        if (p->program && eglGetCurrentDisplay()==p->display && eglGetCurrentContext()==p->context)
+        if (p->program && eglGetCurrentDisplay()==p->display && eglGetCurrentContext()==p->context) {
             glDeleteProgram(p->program);
+            if(p->af_decode)glDeleteProgram(p->af_decode);
+        }
         *p=(PreparedProgram){0};
     }
     return true;
@@ -303,6 +338,8 @@ bool race_gpu_mesa_release_generation(uint64_t generation) {
 void race_gpu_mesa_close(Gpu *gpu) {
     if (!gpu) return;
     if (context_current(gpu)) {
+        glDeleteTextures(1,&gpu->af.image);glDeleteSamplers(1,&gpu->af.sampler);
+        glDeleteBuffers(1,&gpu->af.state_buffer);
         close_store_fbo(gpu);
         glDeleteFramebuffers(1,&gpu->scan_fbo);
         glDeleteTextures(1,&gpu->scan_texture);
@@ -401,6 +438,7 @@ static void bind_raster(Gpu *gpu) {
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,gpu->buffers[VRAM_BUFFER]);
     if(gpu->perspective) glBindBufferBase(GL_SHADER_STORAGE_BUFFER,3,gpu->buffers[DISPLAY_OVERRIDE_BUFFER]);
 }
+#include "race_track_af.inc"
 static bool emit_raster(Gpu *gpu,const Job *jobs,unsigned count,const uint32_t *words,
                         size_t word_count,const TileSchedule *schedule) {
     if(!submit_ordered_replay_jobs(gpu,jobs,count,words,word_count,schedule)) return false;
@@ -419,10 +457,12 @@ static bool emit_raster(Gpu *gpu,const Job *jobs,unsigned count,const uint32_t *
 bool race_gpu_mesa_submit(Gpu *gpu,const Job *jobs,unsigned count,const uint32_t *words,
                          size_t word_count,const TileSchedule *schedule) {
     SavedGraphicsState saved;
-    if(!gpu || !gpu->seeded || (!jobs && count) || !begin_operation(gpu,&saved)) return false;
+    if(!gpu || !gpu->seeded || count>MAX_JOBS || (!jobs && count) || !begin_operation(gpu,&saved)) return false;
     uint64_t start=now_ns();
     bind_raster(gpu);
+    if(gpu->af.active)glUniform1i(gpu->af.use_uniform,0);
     bool ok=emit_raster(gpu,jobs,count,words,word_count,schedule);
+    track_af_after(gpu,jobs,count);
     if(!end_operation(gpu,&saved,ok)) return false;
     gpu->counts.dispatch_submit_ns+=now_ns()-start;
     return true;
@@ -457,16 +497,19 @@ static bool emit_native_ot(Gpu *gpu,const ReplayNativeOt *ot) {
     const Job *jobs=ot->plan.jobs;
     const unsigned total=ot->plan.count;
     for(unsigned first=0;first<total;) {
+        track_af_before(gpu,jobs+first);
         unsigned end=first+1;
         if(!is_tiled_raster(&jobs[first])) {
             /* No transfer enters a tile batch. Keep original upload SRC indices
              * and the original per-dispatch barrier for each overlapping copy row. */
             while(end<total && !is_tiled_raster(&jobs[end])) ++end;
+            track_af_bind_batch(gpu,first,jobs+first,end-first);
             if(!emit_raster(gpu,jobs+first,end-first,ot->words,ot->word_count,NULL)) return false;
         } else {
             const uint64_t schedule_start=now_ns();
             PackedWordRectangle bounds[MAX_BATCH_JOBS]={destination_words(&jobs[first])};
             while(end<total && is_tiled_raster(&jobs[end])) {
+                if(track_af_boundary(gpu,jobs+end))break;
                 const unsigned count=end-first;
                 if(count==MAX_BATCH_JOBS) {
                     ++gpu->counts.capacity_splits;
@@ -491,8 +534,10 @@ static bool emit_native_ot(Gpu *gpu,const ReplayNativeOt *ot) {
             TileSchedule *schedule=count>1 ? &gpu->tiles : NULL;
             if(schedule) build_tile_schedule(schedule,bounds,count);
             gpu->counts.schedule_ns+=now_ns()-schedule_start;
+            track_af_bind_batch(gpu,first,jobs+first,count);
             if(!emit_raster(gpu,jobs+first,count,NULL,0,schedule)) return false;
         }
+        track_af_after(gpu,jobs+first,end-first);
         first=end;
     }
     return true;
@@ -507,6 +552,7 @@ bool race_gpu_mesa_submit_ot(Gpu *gpu,const ReplayNativeOt *ot) {
     bind_raster(gpu);
     /* One borrowed-context save/restore per OT. Complete the OT's submissions
      * before returning to native ENV, STORE, scanout, or handoff. */
+    track_af_begin_ot(gpu);
     bool ok=emit_native_ot(gpu,ot);
     if(!end_operation(gpu,&saved,ok)) return false;
     gpu->counts.dispatch_submit_ns+=now_ns()-start;

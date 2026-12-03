@@ -126,7 +126,7 @@ $(BUILD)/race_gpu_lowerer.o: ../replay/replay.c $(BUILD_MAKEFILE)
 $(BUILD)/race_gpu_mesa.o: $(SWITCH_PLATFORM)/race_gpu_mesa.c $(BUILD)/live_raster.inc $(BUILD)/live_scanout.inc
 	$(COMPILE.c) "$<" -o "$@"
 
-$(BUILD)/live_raster.inc $(BUILD)/live_scanout.inc &: ../replay/raster.comp $(SWITCH_PLATFORM)/race_gpu_scanout.frag ../replay/store_fbo_readback.inc ../tools/embed_race_gpu_shaders.py
+$(BUILD)/live_raster.inc $(BUILD)/live_scanout.inc &: ../replay/raster.comp $(SWITCH_PLATFORM)/race_track_af.glsl $(SWITCH_PLATFORM)/race_gpu_scanout.frag ../replay/store_fbo_readback.inc ../tools/embed_race_gpu_shaders.py
 	@mkdir -p "$(@D)"
 	cd .. && $(PYTHON) tools/embed_race_gpu_shaders.py "switch/$(BUILD)"
 

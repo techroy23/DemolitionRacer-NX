@@ -16,3 +16,13 @@ for src, dst, symbol in [
     (out/dst).write_text(f'static const char {symbol}[] =\n{body};\n'
                          f'static const char {symbol}_perspective[] =\n{perspective_body};\n',
                          encoding='utf-8', newline='\n')
+    if symbol == 'shader_source':
+        snippet = (root/'src/platform/switch/race_track_af.glsl').read_text(encoding='utf-8')
+        variant = ''.join(perspective_lines).replace('uint perspectiveTexel(uint x,uint y){',
+                    '#define PRESENT_TRACK_AF 1\nuint perspectiveTexel(uint x,uint y){', 1)
+        marker = '#endif\nvoid writeDisplay'
+        assert variant.count(marker) == 1
+        variant = variant.replace(marker, snippet+'\n'+marker, 1)
+        with (out/dst).open('a', encoding='utf-8', newline='\n') as stream:
+            stream.write('static const char shader_source_perspective_af[] =\n'+
+                         '\n'.join(json.dumps(line) for line in variant.splitlines(keepends=True))+';\n')

@@ -32,6 +32,7 @@ bool diagnostics_setting_line(const DiagnosticSettings *configuration, unsigned 
                               char *line, size_t capacity);
 
 bool diagnostics_parse_settings(FILE *settings, DiagnosticSettings *configuration);
+unsigned diagnostics_track_af_request(const DiagnosticSettings *);
 
 #if defined(__GNUC__)
 #define DIAGNOSTICS_FORMAT(format_index, first_argument_index) \

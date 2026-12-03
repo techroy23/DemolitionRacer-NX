@@ -203,5 +203,23 @@ base/max level 0 and one allocated level, no mip dispatch. Evidence:
 not the old partial two-VRM snapshot. Other eligible source keys: 13/212,
 13/213,28/347,29/348,29/349,30/354,31/474. This is material-domain qualification,
 not a claim that private capture contains validated live depth sidecars.
-Microcommit qualification fixtures/spec/plan/subplan explicitly; next small GPU
-module step. No production code/YAML/assets/generic outputs/stable package edits.
+GPU core next unit implemented and tested: one base-only color image, GPU zero/
+STP reduction, one rebuild/OT, conservative source+CLUT invalidation on direct and
+native writer bounds; queued JOB/INPUT not reused for decode. Separate cached AF
+program variant and borrowed-state save/restore (unit/sampler/image/SSBO range).
+Memory: 262,144-byte image +544-byte SSBO (4 validity,28 counters,512 per-OT job
+witness), justified by MAX_JOBS=4096. No per-packet readback/drain; END counters
+only when logging is enabled. Both ANGLE integration fixtures pass canonical
+full VRAM +512 STORE +handoff, genuine applied pixels, changed-palette fresh
+oracle, same-valued upload/fill/copy rebuilds, zero/STP/window/SEMI/untagged/budget
+fallback, x32→x16 clamp, state restoration, missing-extension/allocation failure,
+foreign-context refusal, borrow protection and second-race fresh resources.
+Direct-write invalidation suppression mutation is killed by the same-value
+rebuild assertion. Latest GPU evidence `base-policy/integration-ygsmuy_m/`.
+Settings helper RED missing API→GREEN: absent/OFF/invalid/duplicate/malformed,
+LOG false and ignored MSAA/TESSELLATION; `base-policy/settings-hh1ii_07/`.
+A new test initially queried SAMPLER_BINDING through unsupported indexed get;
+fixed the fixture to use the existing probe's active-unit query, not production.
+Current microstep: explicit GPU/settings source-test microcommit. Runtime wiring
+is prepared but still uncommitted pending native OFF differential and clean build.
+No YAML/assets/stable package edits; no feature-complete/hardware claim.

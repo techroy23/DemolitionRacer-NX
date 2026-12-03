@@ -25,6 +25,9 @@ static const char center_shader[]=
 "void main(){uvec2 p=gl_GlobalInvocationID.xy;vec2 uv=(vec2(p)+vec2(-17.0,271.0)+0.5)/256.0;\n"
 "pixels[p.y*256u+p.x]=packUnorm4x8(textureGrad(image,uv,vec2(0),vec2(0)));}\n";
 
+#ifdef TRACK_AF_INTEGRATION
+#include "track_af_integration_cases.h"
+#endif
 int main(int argc,char **argv) {
     assert(argc==3);
     const EGLAttrib attributes[]={0x3203,strtol(argv[1],NULL,0),EGL_NONE};
@@ -100,6 +103,9 @@ int main(int argc,char **argv) {
            "\"af1_vs_request_differences\":%u,\"nearest_vs_af1_differences\":%u,\"comparison_pixels\":8192,"
            "\"center_mismatches\":%u,\"canonical_exact\":%s,\"mip_dispatches\":0}\n",
            maximum,requested,applied,base,max,levels,differences,nearest_differences,mismatches,exact?"true":"false");
+#ifdef TRACK_AF_INTEGRATION
+    track_af_integration_cases(source);
+#endif
     glDeleteProgram(decode);glDeleteProgram(sample);glDeleteProgram(centers);glDeleteSamplers(3,samplers);
     glDeleteTextures(1,&texture);glDeleteBuffers(2,buffers);free(source);free(zeros);
     assert(eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));

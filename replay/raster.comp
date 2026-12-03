@@ -110,6 +110,10 @@ uint pixel(uint x,uint y,uint back,int left,int right){
     uint correctedTexel=op==2u && textured && (f&4u)==0u && JOB(49u)!=0u
         ? perspectiveTexel(x,y):0u;
     uint correctedColor=0u;
+#ifdef PRESENT_TRACK_AF
+    uint afTexel=trackAfTexel(x,y);
+    if(afTexel!=0u)correctedTexel=afTexel;
+#endif
 #endif
     for(uint c=0u;c<3u;++c){
         int a=int(op==2u?interpolant(c+2u,x,y):((JOB(COLOR)>>(c*8u))&255u));
