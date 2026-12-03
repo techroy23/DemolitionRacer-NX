@@ -358,7 +358,7 @@ applied jobs/pixels. AF1-vs-AF16 optics/quality remain unproved. No hardware
 success, total startup gain or FPS claim. Report:
 `_build/evidence/track-af-integration/base-only/STARTUP-PREWARM-REPORT.md`.
 
-### User-authorized v0.2.6 release
+### Initial v0.2.6 publication (superseded: incorrect internal version)
 
 User explicitly accepted the tested startup-prewarm build and authorized source
 push plus GitHub release v0.2.6. No rebuild/version patch: runtime source remains
@@ -378,3 +378,19 @@ directories. Only release docs are staged. Authorized publication uses atomic
 main+v0.2.6 fast-forward, checked draft/NRO allowlist, public latest/readback and
 credential-free download/hash verification. Numeric completion evidence/report:
 `_build/evidence/release-v0.2.6/RELEASE-REPORT.md`.
+
+### Corrected stable v0.2.6 release (explicit overwrite authorization)
+
+User rejected the wrong internal 0.2.5 publication and explicitly authorized
+real v0.2.6 metadata, clean rebuild and replacement of the existing mutable
+release/tag. Required empty checkpoint `0433346`; .gitignore user edit and all
+prior packages remain untouched. Found one version origin: switch/Makefile VERSION
+feeds both -DDRACER_VERSION (startup log) and nacptool display_version. Metadata
+regression observed RED 0.2.5!=0.2.6, then GREEN after that single version bump;
+artifact regression requires actual packaged title/author/version/log literal.
+Current microstep: commit metadata/test, fresh isolated native build and compare
+against accepted ELF text/relocations/shaders/art; no AF/pacing/default changes.
+New exact rebuilt binary has no new hardware run; original acceptance remains
+scoped to its precursor. Replace only existing v0.2.6 after staged digest/public
+verification, preserve all other releases/refs, and record completion under
+`_build/evidence/release-v0.2.6-corrected/RELEASE-REPORT.md`.

@@ -34,7 +34,7 @@ else
 $(error RESUME_DIAG must be off, trace, or clock)
 endif
 NAME := DemolitionRacer
-VERSION := 0.2.5
+VERSION := 0.2.6
 PYTHON ?= python
 BINARY := $(BUILD)/$(NAME)
 BUILD_MAKEFILE := $(firstword $(MAKEFILE_LIST))
