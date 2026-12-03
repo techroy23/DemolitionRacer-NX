@@ -125,8 +125,10 @@ Tasks 2–4 remain unauthorized and blocked.
 - [x] Focused reader tests RED/GREEN; decode only selected section in memory.
 - [x] Trace bounded object/face provenance and attempt independent region/opacity;
   explicitly retain unknown addressing/gutter and live depth/OT gates.
-- [ ] Selected-input hash equality, source guide/report, explicit-path commits.
-Current microstep: seven focused tests PASS. Actual section 0 decoded using the
+- [x] Selected-input hash equality, source guide/report, explicit-path commits.
+Current outcome: reader/tests microcommit `2e71023`; seven focused tests PASS;
+final existing metadata-parser regression run once: 17 PASS (exit 0).
+Actual section 0 decoded using the
 existing project RNC2 function with packed+decoded CRC checks (6,822→16,492
 bytes). Checked eight objects within this section only: no named rectangle
 association. Final numeric output: `section/cir1-section0-02/section-metadata.json`;
@@ -137,5 +139,14 @@ unknown texels, zero observed transparent/STP; page domain is NOT an image
 boundary or a complete opaque AF footprint. Keep this gate unproved.
 Scoped compiler child PATH fixed the DLL lookup issue; no installation/system
 configuration change. Prior -01 output retained; -02 adds precise numeric
-source evidence, never UV/geometry/pixel dumps. Reader/tests/subplan microcommit
-next; then concise findings and one final existing-parser regression.
+source evidence, never UV/geometry/pixel dumps. Bounded scan count: 133 faces,
+12 source page/CLUT signatures; all exact named-source matches absent. Source
+face provenance is established, but independent track image ownership is not.
+Findings: `_build/evidence/track-af-integration/section/SECTION-REPORT.md`.
+Next decision: independent authored logical image/island extent and addressing/
+gutter rule for page 29 /CLUT 350; descriptor location is unknown. More section
+or UV-envelope scans cannot substitute for this proof. Task 1 stays partial;
+live packet/depth, complete opaque footprint and cache-coverage gates unproved.
+Current microstep: human report/plan/subplan docs commit (this commit), explicit
+paths only; private numeric output and generated helper unstaged. Stop here,
+before Task 2; no production/settings/NRO changes.
