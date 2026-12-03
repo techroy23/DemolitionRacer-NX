@@ -1,6 +1,6 @@
 # Switch video output
 
-## Default path (v0.2.5)
+## Default path (v0.2.6)
 
 The port prefers EGL/GLES for presentation outside applet mode. It uploads finished CPU frames or presents a GPU texture from the solo race renderer, preserving the centered 4:3 race viewport. At `x4`, handheld uses 1280×720 output with a 960×720 game viewport; docked uses 1920×1080 output with a 1280×960 game viewport. On an operation-mode change, it closes the old EGL producer before trying to rebuild for the new output. Applet mode and recoverable presentation failures can use the libnx framebuffer.
 
@@ -31,8 +31,10 @@ track coverage was nonzero. This is not a universal performance/audio/lifecycle
 or AF16-versus-AF1 optical guarantee. Bounded END diagnostics distinguish support
 from applied coverage; zero coverage is all-fallback, not effective AF16.
 
-The release preserves the exact accepted binary (internal version 0.2.5), with
-runtime source `41580c5`. See [v0.2.6 notes and SHA-256](../docs/releases/v0.2.6.md)
+The stable release is clean-built with application/log and NACP version 0.2.6.
+Its executable text, packed relocation payloads, shaders and artwork match the
+accepted precursor; the exact rebuilt NRO has not had a separate hardware run.
+See [v0.2.6 notes and SHA-256](../docs/releases/v0.2.6.md)
 and the [integration plan](../docs/superpowers/plans/track-anisotropic-filtering-integration.md).
 
 ## Original framebuffer path

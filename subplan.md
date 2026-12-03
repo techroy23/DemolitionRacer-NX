@@ -394,3 +394,13 @@ New exact rebuilt binary has no new hardware run; original acceptance remains
 scoped to its precursor. Replace only existing v0.2.6 after staged digest/public
 verification, preserve all other releases/refs, and record completion under
 `_build/evidence/release-v0.2.6-corrected/RELEASE-REPORT.md`.
+Metadata/test commit `4b25c0e`; clean isolated build PASS, protected files equal.
+Actual artifact tests: NACP Demolition Racer/An2Kin/0.2.6, compiled startup 0.2.6
+(and no old startup literal), ELF64/AArch64, undefined=0, RomFS=0, exact package.
+Three narrow tests PASS (source version, actual packaged version, startup cache).
+Compared accepted precursor: .text 4,914,736 bytes exact; RELR 4,048 bytes exact,
+REL/RELA empty; same shaders/icon/splash. .rodata differs one version byte and
+NACP differs only at display-version digit. New NRO SHA256
+`d636e1c31baa32936b26f63dbad6d60c018161efd330a9c389fd7709f06a97f5`.
+Current microstep: corrected stable docs/source commit then expected-ref atomic
+main/tag replacement and safe temporary-asset/public-download-verified swap.

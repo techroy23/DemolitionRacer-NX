@@ -9,6 +9,8 @@ This is an unofficial native homebrew port of the US PlayStation release of *Dem
 
 ## Version history
 
+- Version `0.2.6` adds optional conservatively gated track AF and prepares requested AF programs during the visible launcher to avoid the measured cold race-entry setup stall. The stable application, startup log and NACP all identify version 0.2.6. See [release notes](docs/releases/v0.2.6.md) for verification scope and limitations.
+
 - Version `0.2.5` defaults to GPU rasterization in eligible solo races, with presentation-only perspective correction on eligible track surfaces, including near subdivided geometry. Other modes retain the stock rasterizer. See the [OLED test scope](PLAN.MD#v025-release-evidence).
 - Version `0.2.4` uses GPU presentation in handheld and docked modes, rebuilds it on dock changes, and uses the Switch program-active clock when available to avoid counting suspended time as game time. It also adds six log levels and a no-log option. The OLED test build returned to about 60 display submissions/sec after docking; see [the test notes](PLAN.MD#v024-release-evidence).
 - Version `0.2.3` adds GPU scaling for docked `x4`, RAM preloading for the opening movies and selected race assets, and three disc rotations when returning to the menu. Race smoothing and longer draw distances are optional; the default keeps the stock look.

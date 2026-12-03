@@ -4,7 +4,7 @@ This is an unofficial homebrew port of the US PlayStation game for the first-gen
 
 **The game is not included.** This repository contains reconstructed port code, not the original game's source code, disc image, or retail game assets. You must supply your own disc dump. The port runs on the Switch without a PlayStation emulator or BIOS.
 
-**New in v0.2.6:** Optional hardware anisotropic filtering for validated opaque track surfaces, plus visible-startup shader preparation to avoid the measured cold first-race setup stall. Existing `ANISOTROPIC_FILTER: x16` requests are honored when eligible; OFF/absent keeps the previous path. Update by replacing only the NRO. See [release notes and exact binary identity](docs/releases/v0.2.6.md); the accepted binary is unchanged and still identifies itself internally as 0.2.5.
+**New in v0.2.6:** Optional hardware anisotropic filtering for validated opaque track surfaces, plus visible-startup shader preparation to avoid the measured cold first-race setup stall. Existing `ANISOTROPIC_FILTER: x16` requests are honored when eligible; OFF/absent keeps the previous path. Update by replacing only the NRO. See [stable v0.2.6 release notes and binary identity](docs/releases/v0.2.6.md).
 
 ## 1. Make the `DATA` folder
 
