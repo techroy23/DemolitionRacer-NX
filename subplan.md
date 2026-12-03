@@ -182,3 +182,26 @@ paths; Task 1 remains partial under unchanged contract, Tasks 2–4 blocked.
 No tests needed/run (no parser/code changes); no new DATA/DISC reads, helper,
 asset hash measurements, section decodes or hardware probes. Prior evidence/hashes
 reused; no production/settings/NRO changes.
+
+### Approved policy A — execute front-loaded qualification
+
+- [x] Actual HEAD `3af34f3`; index empty/tracked tree clean. Required empty code
+  checkpoint `a99c894`; six pre-existing untracked outputs preserved.
+- [x] Spec/plan amended to approved base-only periodic address-domain policy A;
+  artist-boundary gate superseded, whole-current-domain zero/STP gate retained.
+- [x] Focused RED/GREEN base-only host effect using existing probe shaders on
+  both ANGLE drivers; AF1 control and actual maximum readback (16).
+- [x] Full private capture seed inspection: eight of 12 known original section-0
+  page/CLUT domains are entirely opaque; four contain STP and must decline.
+  No persistent-rejection proof needed: decisive all-reject stop condition is false.
+- [ ] Implement bounded module/changed-path gates before experimental candidate.
+Current outcome: focused test initially RED for missing fixture, now PASS.
+OpenGL ANGLE AF1-vs-AF16 differs at 4,461/8,192 pixels; Vulkan at 3,590/8,192.
+Both AF1 controls exact; all 65,536 wrapped centers exact, full source SSBO exact,
+base/max level 0 and one allocated level, no mip dispatch. Evidence:
+`base-policy/base-effect-7j8cdtnj/`. Full-seed page29/CLUT350 is 65,536 opaque,
+not the old partial two-VRM snapshot. Other eligible source keys: 13/212,
+13/213,28/347,29/348,29/349,30/354,31/474. This is material-domain qualification,
+not a claim that private capture contains validated live depth sidecars.
+Microcommit qualification fixtures/spec/plan/subplan explicitly; next small GPU
+module step. No production code/YAML/assets/generic outputs/stable package edits.

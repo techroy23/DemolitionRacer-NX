@@ -4,7 +4,17 @@
 
 **Goal:** Enable genuine hardware AF only for proved opaque track images, keeping canonical gameplay rendering unchanged.
 
-**Architecture:** Retain ordered compute, original triangles and the presentation-only color override. CPU validates packet/material identity and conservatively invalidates one decoded-image cache; GPU decodes current indexed colors, validates opacity, builds complete mips and samples continuous projective UV with textureGrad. **Real-game logical boundaries/addressing are not yet proved: Task 1 blocks Tasks 2–4; all-fallback is not feature completion.**
+**Architecture (approved policy A):** Retain ordered compute/original triangles and presentation-only color overrides. Decode the complete periodic 256x256 PS1 page/CLUT color address domain on GPU, all-current-domain zero/STP-free validity, textureGrad with BASE/MAX_LEVEL=0, LINEAR non-mip min/mag and AF1 control. Artist atlas bleeding is an approved risk; authored image rectangles are no longer an integration prerequisite. No category relaxation, mips, manual taps or screen-filter substitution. Existing producer/depth/OT identity remains mandatory.
+
+## Approved A execution update — authoritative for current work
+
+This update supersedes the original mip/island Tasks 2–4 retained below as historical interface/risk notes. Do not execute their mip or guessed-region work. Spec `docs/superpowers/specs/anisotropic-filtering-probe.md` is updated to A. Required empty code checkpoint: `a99c894` after verified empty index/HEAD `3af34f3`.
+
+1. **Front-loaded discriminator (current):** focused TDD host case reuses existing probe decode/sample shader and EGL recipe; allocate exactly one base level, both available ANGLE backends, real AF1-vs-clamped-AF output. Inspect existing full capture seed against the 12 original section-0 material keys; use original CPU packet lowering for conservative potential-writer bounds to qualify immutable zero/STP rejection witnesses if possible. Never invent capture producer/depth provenance. STOP with concrete evidence if base-only effect is absent on all available drivers or all known real materials categorically reject. No dead renderer path, no automatic policy B, no NRO on failure.
+2. **Only if discriminator permits:** tiny race_track_af module; one base image <=262,144 RGBA8 bytes +<=16 validity bytes, one rebuild/accepted OT, <=65,536 decoded texels. CPU conservative all-writer invalidation; GPU whole-domain validity, no readbacks/drains. Preserve queued JOB/INPUT, all touched GL state, setup-only queries and generation/borrow/startup caches. Track identity is source page/CLUT/window/epoch plus original validated packet/depth/OT, not asset bounds. Focused OFF canonical+current-perspective equality, base freshness incl same values, zero/STP/window/feedback/budget fallback, producer/car/HUD/root/generation and lifecycle/settings tests. No unrelated suites/mip witnesses.
+3. **Only if local gates pass:** truthful existing runtime key (requested/clamped vs actual applied/fallback counters), no YAML/default changes, no LOG-false file/correlation dump. One final 34-stream differential only if shared production raster changes; clean isolated Switch build/package at `dist/track-af-base-test/` NRO+README, architecture/unresolved/source-package/hash checks. Candidate experimental pending actual Switch base-only effect, nonzero eligible coverage, matched two-race quality/cost/lifecycle; never claim an FPS gain. Stop on decisive failure; preserve stable artifacts.
+
+Original Task 1 below records historical metadata evidence; do not repeat it or require artist rectangles under approved A.
 
 **Tech Stack:** C, GLSL ES 3.10, current EGL/GLES Mesa backend, existing ANGLE/native-OT fixtures and devkitA64/libnx.
 
