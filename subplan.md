@@ -114,3 +114,28 @@ for the parent's next decision, not executed here. Plan Task 1 remains partial.
 Current microstep: focused findings/docs commit (this commit); private generated
 JSON/raw assets remain unstaged. No new renderer, YAML, build or hardware probe.
 Tasks 2–4 remain unauthorized and blocked.
+
+### Approved single CIR1 section provenance follow-up
+
+- [x] Verified empty staged index/clean tracked tree; required empty checkpoint
+  `d37e0a8` before code. Existing six untracked output directories preserved.
+- [x] Located CIR1 member and first section (index 0); project RNC2 decoder is
+  `src/draft_agent3.c:455-786`. Reuse that algorithm in an isolated bounded host
+  helper, not a replacement decompressor or renderer build. Existing GCC found.
+- [x] Focused reader tests RED/GREEN; decode only selected section in memory.
+- [x] Trace bounded object/face provenance and attempt independent region/opacity;
+  explicitly retain unknown addressing/gutter and live depth/OT gates.
+- [ ] Selected-input hash equality, source guide/report, explicit-path commits.
+Current microstep: seven focused tests PASS. Actual section 0 decoded using the
+existing project RNC2 function with packed+decoded CRC checks (6,822→16,492
+bytes). Checked eight objects within this section only: no named rectangle
+association. Final numeric output: `section/cir1-section0-02/section-metadata.json`;
+archive SHA256 unchanged. First face is object 0 /offset 1124, kind 1,
+page 29 /CLUT 350. Same-source/CLUT named-record list is empty, not merely a UV
+containment miss. Source page-domain snapshot has 49,408 opaque and 16,128
+unknown texels, zero observed transparent/STP; page domain is NOT an image
+boundary or a complete opaque AF footprint. Keep this gate unproved.
+Scoped compiler child PATH fixed the DLL lookup issue; no installation/system
+configuration change. Prior -01 output retained; -02 adds precise numeric
+source evidence, never UV/geometry/pixel dumps. Reader/tests/subplan microcommit
+next; then concise findings and one final existing-parser regression.
