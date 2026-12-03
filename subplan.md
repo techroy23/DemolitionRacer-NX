@@ -67,3 +67,34 @@ actually tested renderer/probe code remains `c8ef8d9`; planning baseline `cd7a47
 No production/settings changes or new NRO; no empty checkpoint needed for docs.
 Future production work requires approval plus the required empty checkpoint.
 Six pre-existing untracked Switch test-output directories remain untouched.
+
+### Approved Task 1 — metadata extraction
+
+- [x] User approved Task 1 only; verified staged index empty and tracked worktree
+  clean, then created required empty checkpoint `d60177a` before code.
+- [x] Verified installed Python 3.14.9; no installs, renderer/settings/build changes.
+- [x] Located LEVEL1/LEVEL.DAT, STATIC/STATIC.DAT and VRM inputs in DATA/DD.DAT;
+  inspect members in memory (do not extract assets). Existing private DRRCAP1
+  `evidence/local/DRACER-dist-evidence-2026-11-25/racecap-v1.bin` is readable.
+- [ ] RED/GREEN bounded parsers; actual one-track run and selected input hashes.
+- [ ] Report numeric associations/remaining gates; update Task 1 checkboxes and commit.
+
+Ruling: use archive-member input as well as loose-file CLI inputs, because the
+local source assets are packed in DD.DAT. Read-only catalog semantics reuse
+`tools/prepare_assets.py`; no asset export. Capture can establish packet numeric
+candidates but has no producer-depth/material provenance, so must not certify AF.
+Current microstep: extractor implemented; focused RED→GREEN now **17 tests PASS**
+(exit 0), including malformed/aliased directories, zero/wrapping dimensions,
+VRM payload aliases, duplicate lookup names, overlap chains, embedded E2 window
+state, bounded capture records and read-only/exclusive-output CLI behavior.
+Actual first run (`metadata/level1-task1-01/metadata.json`) succeeds: 100 named
+records; input archive/capture SHA256 before/after equal; no certified track AF.
+A missing raster-state seed in the synthetic positive fixture was corrected
+before GREEN (unknown window correctly declines). Actual STATIC records 27/37
+share a lookup name: original strict reader stopped; bounded numeric inventory
+now marks BOTH unsafe instead of aborting unrelated records. Duplicate and
+transitive-overlap regressions were observed RED then GREEN. E2-behind-NOP
+regression also failed before the command-span fix. Re-run actual metadata once
+with finalized window parser before findings commit; retain earlier evidence.
+Microcommit: explicit extractor/tests/subplan paths only; no private JSON staged.
+Tasks 2–4 remain unauthorized and blocked.
