@@ -73,6 +73,7 @@ static void track_af_mode(Gpu *gpu,int mode) {
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER,4,af->state_buffer);
     glUniform1i(af->decode_mode,mode);
     glBindImageTexture(0,af->image,0,GL_FALSE,0,GL_WRITE_ONLY,GL_RGBA8);
+    ++af->report.extra_dispatches;
     glDispatchCompute(mode==1?2:1,1,1);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 }
@@ -87,6 +88,7 @@ static bool track_af_boundary(Gpu *gpu,const Job *job) {
 }
 static void track_af_before(Gpu *gpu,const Job *job) {
     RaceTrackAf *af=&gpu->af;if(!af->active)return;
+    af->rebuilt_for_batch=false;
     if(track_af_overlap(af,job))af->dirty=true;
     if(af->remaining && track_af_eligible(job) && (af->dirty || !track_af_matches(af,job))){
         glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT|GL_SHADER_STORAGE_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
@@ -94,9 +96,11 @@ static void track_af_before(Gpu *gpu,const Job *job) {
         glUniform1i(af->decode_mode,0);
         af->page=job->w[TP]&0x19fu;af->clut=job->w[CL];
         glUniform1ui(af->decode_page,af->page);glUniform1ui(af->decode_clut,af->clut);
+        ++af->report.extra_dispatches;
         glDispatchCompute(32,32,1);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT|GL_TEXTURE_FETCH_BARRIER_BIT);
         af->cached=true;af->dirty=false;af->remaining=0;
+        af->rebuilt_for_batch=true;
     }
     bind_raster(gpu);
 }
@@ -110,7 +114,9 @@ static void track_af_bind_batch(Gpu *gpu,unsigned first,const Job *jobs,unsigned
     for(unsigned i=0;i<count;++i){
         if(!track_af_eligible(jobs+i))++af->report.unsafe_jobs;
         else if(af->dirty || !track_af_matches(af,jobs+i))++af->report.budget_fallback;
-        else ++af->report.submitted_jobs;
+        else { ++af->report.submitted_jobs;
+            if(i || !af->rebuilt_for_batch)++af->report.cache_hits;
+        }
     }
 }
 static void track_af_after(Gpu *gpu,const Job *jobs,unsigned count) {

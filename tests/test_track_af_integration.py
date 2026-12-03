@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from test_track_af_base_policy import ROOT, OUT, ANGLE, CC
+from test_track_af_base_policy import ROOT, ANGLE, CC
+OUT=ROOT/'_build/evidence/track-af-integration/base-only'
 
 
 class TrackAfIntegration(unittest.TestCase):

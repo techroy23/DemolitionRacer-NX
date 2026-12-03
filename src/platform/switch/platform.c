@@ -57,6 +57,12 @@ static DiagnosticBatch diagnostic_batch; /* only active during safe deferred exp
 static DiagnosticLevel diagnostic_threshold = DIAGNOSTICS_INFO;
 
 static DiagnosticSettings game_settings;
+unsigned switch_live_track_af_request(void) {
+    return diagnostics_track_af_request(&game_settings);
+}
+bool switch_live_track_af_reporting(void) {
+    return diagnostic_log && diagnostic_threshold>=DIAGNOSTICS_INFO;
+}
 static char diagnostic_path[160];
 static PadState exit_pad;
 static bool exit_pad_ready;

@@ -6,6 +6,9 @@
 
 extern bool switch_live_race_gpu_permitted(void);
 extern bool switch_live_race_perspective_permitted(void);
+/* Weak only for existing asset-free host fixtures. Production supplies both. */
+extern unsigned switch_live_track_af_request(void) __attribute__((weak));
+extern bool switch_live_track_af_reporting(void) __attribute__((weak));
 extern void switch_live_race_gpu_log(const char *);
 extern void switch_live_race_gpu_debug(const char *);
 extern bool switch_live_race_gpu_diagnostics(void);
@@ -425,6 +428,20 @@ void switch_live_race_gpu_shutdown(void)
     perspective_arena_end=0;
     perspective_track_scope=false;
     if (live_race_gpu) {
+        if(switch_live_track_af_request && switch_live_track_af_request() &&
+           switch_live_track_af_reporting && switch_live_track_af_reporting()) {
+            RaceTrackAfReport af={0};char af_line[512];
+            if(race_gpu_mesa_track_af_report(live_race_gpu,&af)) {
+                snprintf(af_line,sizeof af_line,
+                    "Track AF base-only: requested=%u clamped=%.0f maximum=%.0f applied-jobs=%u applied-pixels=%u rebuilds=%u submitted=%llu cache-hits-submitted=%llu af-extra-submits=%llu budget-fallback=%llu unsafe-jobs=%llu category-rejected-pixels=%u overflow=%u status=%s reason=%s",
+                    af.requested,(double)af.clamped,(double)af.maximum,af.applied_jobs,af.applied_pixels,af.rebuilds,
+                    (unsigned long long)af.submitted_jobs,(unsigned long long)af.cache_hits,
+                    (unsigned long long)af.extra_dispatches,(unsigned long long)af.budget_fallback,
+                    (unsigned long long)af.unsafe_jobs,af.category_rejected_pixels,af.overflow,
+                    af.applied_pixels?"applied":"all-fallback",af.reason?af.reason:"OFF");
+            } else snprintf(af_line,sizeof af_line,"Track AF base-only: END counters unavailable; applied coverage UNKNOWN");
+            switch_live_race_gpu_log(af_line);
+        }
         capture_race_perf(true);
         if (switch_live_race_gpu_diagnostics()) {
             if(deferred_coverage_pending) ++deferred_coverage_dropped;
@@ -567,6 +584,10 @@ static bool live_race_draw_ot(uint32 *ordering_table)
         if (!live_race_generation) return false;
         switch_race_startup_mark(RACE_START_OPEN_BEGIN);
         live_race_gpu = race_gpu_mesa_open_generation(perspective,live_race_generation);
+        if(live_race_gpu && switch_live_track_af_request) {
+            unsigned requested=switch_live_track_af_request();
+            if(requested)race_gpu_mesa_configure_track_af(live_race_gpu,requested);
+        }
         switch_race_startup_mark(RACE_START_OPEN_END);
         race_gpu_mesa_diagnostics(live_race_gpu,switch_live_race_gpu_diagnostics());
         const bool seeded=live_race_gpu && race_gpu_mesa_seed(live_race_gpu, VRAM);

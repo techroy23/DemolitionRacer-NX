@@ -71,6 +71,7 @@ static void track_af_integration_cases(const uint16_t *source){
     assert(memcmp(baseline,filtered,sizeof baseline));
     RaceTrackAfReport stats={0};assert(race_gpu_mesa_track_af_report(on,&stats));
     assert(stats.applied_jobs && stats.applied_pixels && stats.rebuilds==1);
+    assert(stats.cache_hits==1 && stats.extra_dispatches==3);
     assert(stats.requested==32 && stats.clamped==16 && stats.maximum==16);af_same_state(&caller);
     EGLDisplay saved_display=eglGetCurrentDisplay();EGLContext saved_context=eglGetCurrentContext();
     EGLSurface saved_surface=eglGetCurrentSurface(EGL_DRAW);

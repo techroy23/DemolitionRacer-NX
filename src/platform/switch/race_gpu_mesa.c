@@ -338,8 +338,10 @@ bool race_gpu_mesa_release_generation(uint64_t generation) {
 void race_gpu_mesa_close(Gpu *gpu) {
     if (!gpu) return;
     if (context_current(gpu)) {
-        glDeleteTextures(1,&gpu->af.image);glDeleteSamplers(1,&gpu->af.sampler);
-        glDeleteBuffers(1,&gpu->af.state_buffer);
+        if(gpu->af.capture) {
+            glDeleteTextures(1,&gpu->af.image);glDeleteSamplers(1,&gpu->af.sampler);
+            glDeleteBuffers(1,&gpu->af.state_buffer);
+        }
         close_store_fbo(gpu);
         glDeleteFramebuffers(1,&gpu->scan_fbo);
         glDeleteTextures(1,&gpu->scan_texture);

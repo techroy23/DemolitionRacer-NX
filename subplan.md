@@ -220,6 +220,22 @@ Settings helper RED missing API→GREEN: absent/OFF/invalid/duplicate/malformed,
 LOG false and ignored MSAA/TESSELLATION; `base-policy/settings-hh1ii_07/`.
 A new test initially queried SAMPLER_BINDING through unsupported indexed get;
 fixed the fixture to use the existing probe's active-unit query, not production.
-Current microstep: explicit GPU/settings source-test microcommit. Runtime wiring
-is prepared but still uncommitted pending native OFF differential and clean build.
-No YAML/assets/stable package edits; no feature-complete/hardware claim.
+Current outcome: GPU/settings core committed `0385ba3`; runtime wiring now tested
+with the actual original producer and native OT hooks. Resume checkpoint
+`4730a67` was made with an empty index; the two carried-over runtime edits were
+ours and intentionally remained uncommitted (checkpoint did not back them up).
+New focused producer test runs AF1/AF16 on both drivers: one original-producer
+job /1,756 applied pixels /one rebuild; AF1-vs-AF16 RGBA hashes differ on each.
+Canonical feedback/STORE/handoff checks from the existing fixture still pass.
+One bounded END summary is emitted when enabled; none when reporting is OFF.
+New cache-hit/AF-extra-submit counter assertions observed RED for missing fields
+then GREEN; same-value invalidation mutation still killed. OFF no longer calls
+AF-specific zero-name deletion functions. Latest evidence:
+`base-only/producer-pbpdeqed/`, `base-policy/integration-k11xemtq/`.
+The producer fixture uses synthetic texture/geometry through original code;
+this is not a claim of measured retail-route AF coverage on Switch.
+Ruling: retain prior base-policy evidence, direct new final outputs to base-only
+and package only `dist/track-af-base-only-test/` (newest user instruction).
+Current microstep: explicit tested runtime/counter source-test commit, then one
+original-shader OFF differential and fresh isolated clean Switch build. No
+YAML/assets/generic outputs/stable package edits; no hardware/FPS claim.
