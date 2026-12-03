@@ -345,3 +345,15 @@ endings, retained failure, rerun fresh output passed. No shader/raster changes.
 Current microstep: commit tested startup/trace unit, then isolated clean Switch
 build and new startup-prewarm package. Visible launcher may exceed five seconds;
 no hardware black-screen removal, compile-only attribution or FPS claim yet.
+Tested startup/trace unit committed `41580c5`; isolated clean Switch build exits
+0, no warning:/error: matches, selected-file protection equals before/after.
+New candidate `dist/track-af-startup-prewarm-test/` verified ELF64/AArch64,
+zero undefined symbols/RomFS, exact unchanged AF shader and package/build bytes.
+NRO SHA256 `42857ba45540d6df0330485ce155e11bc03dda3491df83e71057110f4ad230f1`.
+Prior AF candidate and both hardware logs hash unchanged; no YAML/data/save edit.
+Current microstep: local fixed candidate COMPLETE; final documentation commit.
+Next target gate: two races/end app/relaunch/two races; compare visible splash,
+first-race black interval, new AF prewarm/setup timings, cache hits, overruns and
+applied jobs/pixels. AF1-vs-AF16 optics/quality remain unproved. No hardware
+success, total startup gain or FPS claim. Report:
+`_build/evidence/track-af-integration/base-only/STARTUP-PREWARM-REPORT.md`.
