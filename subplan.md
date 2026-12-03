@@ -249,3 +249,27 @@ original-shader 34-stream OFF differential and isolated clean Switch build.
 Default Python has no Pillow; verified existing native Python 3.14.9 venv imports
 PIL.Image and will be used for artwork. No install, user YAML, asset or stable
 package changes; no hardware/FPS claim.
+
+### Final local gates and cached-AF reacquisition
+
+- [x] Frozen OFF differential against `3af34f3`: 34 streams /183,254,160 bytes
+  exact on both ANGLE backends (`base-only/final-off-parity-01/`).
+- [x] First isolated clean Switch build/ELF/package checks passed at `f6fccbf`;
+  superseded staging candidate retained until final cache-fix build is verified.
+- [x] Added same-valued native primitive/FILL/UPLOAD/COPY writes between two tagged
+  triangles: only the first may apply AF; later dirty sampling falls back when
+  the one-rebuild budget is spent. Both drivers pass.
+- [x] Cached-program poison test observed RED: first serial CLUT upload after
+  AF reacquisition was skipped with persisted batch mode. Minimal AF-setup-only
+  reset of batch/AF-use uniforms now GREEN on both drivers; same-value mutation
+  still killed. Evidence `base-only/integration-nunrqqea/`.
+- [x] Numeric-only full-seed qualification persisted at
+  `base-only/capture-qualified-01/results.json`: eight/12 opaque domains,
+  input capture/section metadata hashes unchanged. No live depth/epoch claim.
+Current microstep: commit tested cache fix, then one fresh isolated final build,
+package README/report and update plan completion. Prior OFF differential remains
+valid: only AF-requested setup changed since it; shared raster/OFF source is
+unchanged. No repeat broad suite or standalone probe. Required initial code
+checkpoints `a99c894`/`4730a67` remain recorded; no user settings edits.
+Next gate: final candidate package checks, then matched hardware AF1/AF16 effect,
+nonzero validated live-track coverage, borders, two-race/results and lifecycle.

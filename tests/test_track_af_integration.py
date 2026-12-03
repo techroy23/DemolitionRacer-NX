@@ -39,7 +39,10 @@ class TrackAfIntegration(unittest.TestCase):
             'static void test_textures(GLsizei n,GLuint *p){if(af_test_fail_textures)memset(p,0,(size_t)n*sizeof *p);else glGenTextures(n,p);}\n'
             'static const GLubyte *test_extensions(GLenum n,GLuint i){return af_test_hide_extension && n==GL_EXTENSIONS?(const GLubyte*)"masked":glGetStringi(n,i);}\n'
             '#define glGenTextures test_textures\n#define glGetStringi test_extensions\n')
-        wrapper.write_text(prefix+'#include "'+(ROOT/'src/platform/switch/race_gpu_mesa.c').as_posix()+'"\n')
+        tail = ('\nvoid af_test_poison_cache(void){PreparedProgram *p=&prepared_programs[2];'
+                'GLint old;glGetIntegerv(GL_CURRENT_PROGRAM,&old);glUseProgram(p->program);'
+                'glUniform1i(p->batch_configuration,1);glUseProgram((GLuint)old);}\n')
+        wrapper.write_text(prefix+'#include "'+(ROOT/'src/platform/switch/race_gpu_mesa.c').as_posix()+'"\n'+tail)
         command = [str(CC), '-std=c11', '-O2', '-DTRACK_AF_INTEGRATION',
                    '-IC:/devkitPro/portlibs/switch/include', '-I'+str(ROOT/'tests'),
                    '-I'+str(ROOT/'replay'), '-I'+str(ROOT/'src/platform/switch'), '-I'+str(output),
@@ -59,7 +62,7 @@ class TrackAfIntegration(unittest.TestCase):
         needle = 'track_af_after(gpu,jobs,count);'
         self.assertEqual(source.count(needle),1)
         mutated = output/'mutation-direct-invalidation.c'
-        mutated.write_text(prefix+source.replace(needle,'/* mutation: omit direct-write invalidation */'))
+        mutated.write_text(prefix+source.replace(needle,'/* mutation: omit direct-write invalidation */')+tail)
         mutant_exe = output/'mutation.exe'
         mutant_command = [str(mutated) if p==str(wrapper) else str(mutant_exe) if p==str(exe) else p for p in command]
         compiled = subprocess.run(mutant_command,env=env,capture_output=True,text=True,timeout=60)

@@ -52,6 +52,9 @@ bool race_gpu_mesa_configure_track_af(Gpu *gpu,unsigned requested) {
         af->decode_mode=glGetUniformLocation(p->af_decode,"mode");
         af->decode_page=glGetUniformLocation(p->af_decode,"afPage");
         af->decode_clut=glGetUniformLocation(p->af_decode,"afClut");
+        /* Cached uniforms outlive race buffers: reacquire in serial/OFF mode. */
+        glUseProgram(p->program);
+        glUniform1i(p->batch_configuration,0);glUniform1i(af->use_uniform,0);
         ok=af->image && af->sampler && af->state_buffer && af->use_uniform>=0 && af->page_uniform>=0 &&
             af->clut_uniform>=0 && af->job_uniform>=0 && af->decode_mode>=0 && af->decode_page>=0 && af->decode_clut>=0;
     }

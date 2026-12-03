@@ -33,6 +33,7 @@ static AfCallerState af_caller_state(void){
 static void af_same_state(const AfCallerState *a){AfCallerState b=af_caller_state();
     assert(a->active==b.active && a->texture==b.texture && a->storage==b.storage && a->sampler==b.sampler && a->ssbo==b.ssbo);
     assert(a->offset==b.offset && a->size==b.size && !memcmp(a->image,b.image,sizeof a->image));}
+extern void af_test_poison_cache(void);
 int af_test_fail_textures,af_test_hide_extension;
 static void af_write(Gpu *gpu,unsigned op,unsigned x,unsigned y,uint16_t value){
     Job j={{0}};j.w[OP]=op;j.w[LX]=j.w[X0]=x;j.w[LY]=j.w[Y0]=y;
@@ -123,17 +124,44 @@ static void track_af_integration_cases(const uint16_t *source){
         assert(race_gpu_mesa_submit_ot(off,&af_ot) && race_gpu_mesa_submit_ot(on,&af_ot));
         assert(race_gpu_mesa_track_af_report(on,&stats));assert(stats.applied_pixels==applied);
     }
+    /* Same-valued native writes between tagged triangles must dirty the cache
+     * even though a second rebuild is forbidden in this accepted OT. */
+    const unsigned native_writers[]={FILL,COPY,UPLOAD,REPLAY_RECT};
+    for(unsigned mode=0;mode<4;++mode){
+        af_make_ot();
+        af_write(off,UPLOAD,1,256,source[256*1024+1]);af_write(on,UPLOAD,1,256,source[256*1024+1]);
+        Job second=af_ot.plan.jobs[1],writer={{0}};
+        const bool palette=mode==0 || mode==2;unsigned x=palette?1:0,y=palette?256:0;
+        uint16_t value=palette?source[256*1024+1]:source[0];
+        writer.w[OP]=native_writers[mode];writer.w[LX]=writer.w[X0]=x;writer.w[LY]=writer.w[Y0]=y;
+        writer.w[HX]=x+1;writer.w[HY]=y+1;writer.w[WIDTH]=1;
+        if(mode==0)writer.w[COLOR]=value;
+        if(mode==1){writer.w[SRC]=x;writer.w[COLOR]=y;}
+        if(mode==3)for(unsigned c=0;c<3;++c)writer.w[COLOR]|=((value>>(c*5))&31u)<<(c*8+3);
+        af_ot.plan.jobs[1]=writer;af_ot.plan.jobs[2]=second;af_ot.plan.count=3;
+        af_ot.words[0]=value;af_ot.word_count=1;
+        RaceTrackAfReport before;assert(race_gpu_mesa_track_af_report(on,&before));
+        assert(race_gpu_mesa_submit_ot(off,&af_ot) && race_gpu_mesa_submit_ot(on,&af_ot));
+        assert(race_gpu_mesa_track_af_report(on,&stats));
+        assert(stats.rebuilds==before.rebuilds+1 && stats.applied_jobs==before.applied_jobs+1);
+        assert(stats.budget_fallback>before.budget_fallback);
+    }
     assert(!race_gpu_mesa_seed(on,source) && !race_gpu_mesa_configure_track_af(on,32));
     const void *canonical=race_gpu_mesa_stage_boundary(off);assert(canonical);
     const void *enhanced=race_gpu_mesa_stage_boundary(on);assert(enhanced);
     assert(!memcmp(canonical,enhanced,1048576));
     assert(!race_gpu_mesa_release_generation(42));
     race_gpu_mesa_close(off);race_gpu_mesa_close(on);
+    af_test_poison_cache();
     af_make_ot();Gpu *second=race_gpu_mesa_open_generation(true,42);
     assert(second && race_gpu_mesa_configure_track_af(second,16));
     RaceTrackAfReport second_stats={0};assert(race_gpu_mesa_track_af_report(second,&second_stats));
     assert(!second_stats.applied_jobs && !second_stats.rebuilds);
-    assert(race_gpu_mesa_seed(second,source) && race_gpu_mesa_submit_ot(second,&af_ot));
+    assert(race_gpu_mesa_seed(second,source));
+    af_write(second,UPLOAD,1,256,0x03ff);
+    uint8_t cached_probe[4]={0};assert(race_gpu_mesa_gather(second,1,256,1,1,cached_probe));
+    assert((cached_probe[0]|((unsigned)cached_probe[1]<<8))==0x03ff);
+    assert(race_gpu_mesa_submit_ot(second,&af_ot));
     assert(race_gpu_mesa_track_af_report(second,&second_stats));
     assert(second_stats.rebuilds==1 && second_stats.applied_jobs==2);af_same_state(&caller);
     assert(!race_gpu_mesa_release_generation(42));race_gpu_mesa_close(second);assert(race_gpu_mesa_release_generation(42));
