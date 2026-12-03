@@ -296,3 +296,27 @@ validated applied jobs/pixels, independent AF1-versus-AF16 optical effect, atlas
 borders, startup/results/repeat and lifecycle/audio/cost. No target/FPS claim.
 No local blocker; AF feature acceptance is PENDING hardware, not all-fallback
 success. No push/tag/release/install or stable-NRO/settings replacement.
+
+### Hardware follow-up: first-race black interval (read-only diagnosis)
+
+- [x] Parsed both returned logs fully (18-38-23:5,049 lines; 18-46-52:4,737).
+  Four real races prove nonzero AF application: 453,075 jobs /35,359,676 pixels;
+  overflow=0, no severity/positive-failure matches, both apps exit 0.
+- [x] Major cold interval isolated before seed/dispatch: open+AF configure
+  6,009,756 /6,086,841 us on first races versus 58,258 /62,113 us on seconds.
+  Base-open trace is only about 57 ms and already a non-AF cache hit. Unpublished
+  AF setup/call residual is 5,952,654 /6,030,256 us cold versus 1,953 /3,983 warm.
+- [x] Source confirms splash prewarms only non-AF perspective, while configure
+  first acquires separate AF raster/decode programs. GPU startup snapshot is
+  copied before configure, so AF spans are missing (not recorder drops).
+- [x] Loading/preload precedes the block; first submit CPU time is 8–14 ms.
+  Cold audio-overruns 360/365 versus warm 4/7 remain a regression signal.
+Current microstep: diagnosis COMPLETE, no production edits/build/settings/NRO.
+High-confidence cold-AF-setup cause; compile/link versus allocation/use still
+needs bounded AF spans. Proposed next narrow unit: requested AF-pair visible
+prewarm with existing generation/failure/state rules plus correct trace publish,
+compute-count host lifecycle RED gate; cost moves earlier, not disappears.
+Hardware optical AF1/AF16, border quality, cost/audio and lifecycle remain open;
+nonzero real-route application is now proven, not complete AF acceptance.
+Evidence: `_build/evidence/track-af-integration/base-only/FIRST-RACE-REPORT.md`,
+`FIRST-RACE-TIMELINE.json`, `FIRST-RACE-ATTEMPTS.md`. Input logs preserved.
