@@ -320,3 +320,28 @@ Hardware optical AF1/AF16, border quality, cost/audio and lifecycle remain open;
 nonzero real-route application is now proven, not complete AF acceptance.
 Evidence: `_build/evidence/track-af-integration/base-only/FIRST-RACE-REPORT.md`,
 `FIRST-RACE-TIMELINE.json`, `FIRST-RACE-ATTEMPTS.md`. Input logs preserved.
+
+### Requested AF startup prewarm fix (approved implementation)
+
+Required empty checkpoint `4391d4c`, index empty, prior six untracked build
+folders preserved. Tight lifecycle RED reproduced with real ANGLE: existing
+launcher/base prepare followed by first configure compiles the missing AF pair;
+`compute_attempts==warmed` fails before the first race. No missing-API fake RED.
+Current microstep: implement requested-pair link-only splash prepare, preserve
+fallback/OFF/generation latch/GL state, and publish bounded AF startup timings.
+Next: narrow cache lifecycle GREEN on both drivers, changed-hook correctness,
+one proportional OFF check and isolated clean candidate; no secondary-gap work.
+Outcome: GREEN on both ANGLE backends, four targeted tests total (startup/cache,
+settings, AF integration and original producer/native hooks). Both races have
+zero new compute compilations after requested prewarm; OFF allocates/prepares no
+AF pair, disabled new AF timings make zero clock calls, failure cleanup/latch,
+generation change, uniform resets and published cold/warm/failure spans pass.
+Evidence `startup-prewarm/cache-plm6yymc/`, `integration-k8ihreh7/`,
+`producer-cwjq8efh/`, `settings-gob9_qi9/`. Proportional OFF differential versus
+`a65dd06`: four full VRAM/sidecar/scanout/STORE/handoff streams /20,718,016 bytes
+exact on both drivers (`startup-prewarm/off-parity-02/`). First parity harness
+attempt stopped before rendering on LF/CRLF comparison; normalize only line
+endings, retained failure, rerun fresh output passed. No shader/raster changes.
+Current microstep: commit tested startup/trace unit, then isolated clean Switch
+build and new startup-prewarm package. Visible launcher may exceed five seconds;
+no hardware black-screen removal, compile-only attribution or FPS claim yet.

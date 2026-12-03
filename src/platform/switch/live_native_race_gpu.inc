@@ -584,12 +584,12 @@ static bool live_race_draw_ot(uint32 *ordering_table)
         if (!live_race_generation) return false;
         switch_race_startup_mark(RACE_START_OPEN_BEGIN);
         live_race_gpu = race_gpu_mesa_open_generation(perspective,live_race_generation);
+        race_gpu_mesa_diagnostics(live_race_gpu,switch_live_race_gpu_diagnostics());
         if(live_race_gpu && switch_live_track_af_request) {
             unsigned requested=switch_live_track_af_request();
             if(requested)race_gpu_mesa_configure_track_af(live_race_gpu,requested);
         }
         switch_race_startup_mark(RACE_START_OPEN_END);
-        race_gpu_mesa_diagnostics(live_race_gpu,switch_live_race_gpu_diagnostics());
         const bool seeded=live_race_gpu && race_gpu_mesa_seed(live_race_gpu, VRAM);
         switch_race_startup_mark(RACE_START_SEED_END);
         if (!seeded) {

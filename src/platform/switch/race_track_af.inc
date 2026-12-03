@@ -13,16 +13,12 @@ static bool track_af_overlap(const RaceTrackAf *af,const Job *writer) {
     Job reader={{0}};reader.w[FLAGS]=TEX;reader.w[TP]=af->page;reader.w[CL]=af->clut;
     return texture_reads_intersect(&reader,destination_words(writer))!=0;
 }
-bool race_gpu_mesa_configure_track_af(Gpu *gpu,unsigned requested) {
+static bool track_af_configure(Gpu *gpu,unsigned requested) {
     if(!gpu || gpu->seeded || gpu->af.active || !context_current(gpu))return false;
     RaceTrackAf *af=&gpu->af;af->report.requested=requested;af->report.reason=requested?"unsupported":"OFF";
     if(!requested)return true;
     if(!gpu->perspective || !gpu->generation){af->report.reason="requires-perspective-generation";return false;}
-    GLint bindings=0,blocks=0,n=0;glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS,&bindings);
-    glGetIntegerv(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS,&blocks);glGetIntegerv(GL_NUM_EXTENSIONS,&n);
-    bool advertised=false;
-    for(GLint i=0;i<n;++i)if(!strcmp((const char*)glGetStringi(GL_EXTENSIONS,(GLuint)i),"GL_EXT_texture_filter_anisotropic"))advertised=true;
-    if(!advertised || bindings<5 || blocks<5 || !check_gl("AF setup capabilities"))return false;
+    if(!track_af_capabilities())return false;
     glGetFloatv(0x84ff,&af->report.maximum);
     af->report.clamped=(float)requested;
     if(af->report.clamped>af->report.maximum)af->report.clamped=af->report.maximum;
@@ -68,6 +64,19 @@ bool race_gpu_mesa_configure_track_af(Gpu *gpu,unsigned requested) {
     gpu->prepared=p;++p->borrows;gpu->program=p->program;gpu->batch_configuration=p->batch_configuration;
     af->active=true;af->dirty=true;af->report.reason="base-only; coverage-pending";
     return true;
+}
+bool race_gpu_mesa_configure_track_af(Gpu *gpu,unsigned requested) {
+    if(!gpu || !requested)return track_af_configure(gpu,requested);
+    const bool previous=startup_recording;startup_recording=gpu->api_trace.enabled;
+    uint64_t start=0;
+    if(startup_recording){startup_open=gpu->startup;start=now_ns();}
+    const bool ok=track_af_configure(gpu,requested);
+    if(startup_recording){
+        race_startup_span(&startup_open,"track-af",ok?"setup-inclusive":"setup-failed-inclusive",start,now_ns());
+        gpu->startup=startup_open; /* Include AF cache/compile/link, not stale base-open copy. */
+    }
+    startup_recording=previous;
+    return ok;
 }
 static void track_af_mode(Gpu *gpu,int mode) {
     RaceTrackAf *af=&gpu->af;

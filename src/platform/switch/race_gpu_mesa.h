@@ -23,6 +23,9 @@ Gpu *race_gpu_mesa_open_current_with_perspective(bool perspective);
 /* Generation zero retains uncached ownership for non-presenter callers. */
 Gpu *race_gpu_mesa_open_generation(bool perspective, uint64_t generation);
 bool race_gpu_mesa_prepare(bool perspective, uint64_t generation);
+/* Requested-pair link only after fallback prepare; no live allocation/ownership.
+ * OFF is a no-op. diagnostics controls only bounded AF CPU timing. */
+bool race_gpu_mesa_prepare_track_af(uint64_t generation,unsigned requested,bool diagnostics);
 /* Before seed; failure retains stable rendering. No settings I/O. */
 bool race_gpu_mesa_configure_track_af(Gpu *, unsigned requested);
 /* Exceptional END-only counters; caller skips when logging is OFF. */

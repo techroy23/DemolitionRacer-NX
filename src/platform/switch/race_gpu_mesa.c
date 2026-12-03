@@ -72,30 +72,31 @@ static bool check_gl(const char *where) {
 /* Only the GL-owning thread opens this backend. Wrappers time existing calls,
  * including shared STORE helpers, without inserting any GL operation. */
 static RaceStartupTrace startup_open;
+static bool startup_recording=true;
 static const char *startup_role="store";
 static const char *startup_shader_role;
 static GLuint startup_create_shader(GLenum stage) {
-    startup_shader_role=stage==GL_COMPUTE_SHADER ? "raster-compute" :
+    startup_shader_role=stage==GL_COMPUTE_SHADER ? startup_role :
         (!strcmp(startup_role,"scanout") ?
             (stage==GL_VERTEX_SHADER ? "scanout-vertex" : "scanout-fragment") :
             (stage==GL_VERTEX_SHADER ? "store-vertex" : "store-fragment"));
     return glCreateShader(stage);
 }
 static void startup_compile(GLuint shader) {
-    uint64_t start=now_ns(); glCompileShader(shader);
-    race_startup_span(&startup_open,startup_shader_role,"compile",start,now_ns());
+    uint64_t start=startup_recording?now_ns():0; glCompileShader(shader);
+    if(startup_recording)race_startup_span(&startup_open,startup_shader_role,"compile",start,now_ns());
 }
 static void startup_shader_status(GLuint shader,GLenum name,GLint *value) {
-    uint64_t start=now_ns(); glGetShaderiv(shader,name,value);
-    race_startup_span(&startup_open,startup_shader_role,"compile-status",start,now_ns());
+    uint64_t start=startup_recording?now_ns():0; glGetShaderiv(shader,name,value);
+    if(startup_recording)race_startup_span(&startup_open,startup_shader_role,"compile-status",start,now_ns());
 }
 static void startup_link(GLuint program) {
-    uint64_t start=now_ns(); glLinkProgram(program);
-    race_startup_span(&startup_open,startup_role,"link",start,now_ns());
+    uint64_t start=startup_recording?now_ns():0; glLinkProgram(program);
+    if(startup_recording)race_startup_span(&startup_open,startup_role,"link",start,now_ns());
 }
 static void startup_program_status(GLuint program,GLenum name,GLint *value) {
-    uint64_t start=now_ns(); glGetProgramiv(program,name,value);
-    race_startup_span(&startup_open,startup_role,"link-status",start,now_ns());
+    uint64_t start=startup_recording?now_ns():0; glGetProgramiv(program,name,value);
+    if(startup_recording)race_startup_span(&startup_open,startup_role,"link-status",start,now_ns());
 }
 #define glCreateShader startup_create_shader
 #define glCompileShader startup_compile
@@ -281,6 +282,14 @@ static bool compute_capabilities(bool perspective) {
     return alignment>0 && !(sizeof(Job)%(unsigned)alignment) && bindings>=(perspective?4:3) &&
         groups>=(GLint)TILE_COUNT && clean;
 }
+static bool track_af_capabilities(void) {
+    GLint bindings=0,blocks=0,n=0;
+    glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS,&bindings);
+    glGetIntegerv(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS,&blocks);glGetIntegerv(GL_NUM_EXTENSIONS,&n);
+    bool advertised=false;
+    for(GLint i=0;i<n;++i)if(!strcmp((const char*)glGetStringi(GL_EXTENSIONS,(GLuint)i),"GL_EXT_texture_filter_anisotropic"))advertised=true;
+    return advertised && bindings>=5 && blocks>=5 && check_gl("AF setup capabilities");
+}
 static PreparedProgram *prepare_program_variant(bool perspective,uint64_t generation,bool af) {
     if (!generation || eglGetCurrentContext()==EGL_NO_CONTEXT) return NULL;
     PreparedProgram *p=&prepared_programs[af?2:perspective?1:0];
@@ -294,12 +303,13 @@ static PreparedProgram *prepare_program_variant(bool perspective,uint64_t genera
         *p=(PreparedProgram){.generation=generation,.display=display,.context=context,.source=source};
     }
     const bool cache_miss=p->state==PROGRAM_EMPTY;
-    const uint64_t acquire_start=now_ns();
+    const uint64_t acquire_start=startup_recording?now_ns():0;
     if (p->state==PROGRAM_EMPTY) {
         p->state=PROGRAM_FAILED; /* every failure is bounded to this key */
         if (compute_capabilities(perspective)) {
-            startup_role="raster-compute";
+            startup_role=af?"af-raster-compute":"raster-compute";
             GLuint program=link_program(GL_COMPUTE_SHADER,source,NULL);
+            if(af)startup_role="af-decode-compute";
             GLuint decode=af?link_program(GL_COMPUTE_SHADER,track_af_decode_source,NULL):0;
             GLint location=program?glGetUniformLocation(program,"batchConfiguration"):-1;
             bool clean=check_gl("prepare compute program");
@@ -308,7 +318,7 @@ static PreparedProgram *prepare_program_variant(bool perspective,uint64_t genera
             } else { if(program)glDeleteProgram(program);if(decode)glDeleteProgram(decode); }
         }
     }
-    race_startup_span(&startup_open,"compute-cache",p->state!=PROGRAM_READY?"failed":cache_miss?"miss-inclusive":"hit",acquire_start,now_ns());
+    if(startup_recording)race_startup_span(&startup_open,af?"af-compute-cache":"compute-cache",p->state!=PROGRAM_READY?"failed":cache_miss?"miss-inclusive":"hit",acquire_start,now_ns());
     return p->state==PROGRAM_READY?p:NULL;
 }
 static PreparedProgram *prepare_program(bool perspective,uint64_t generation) {
@@ -319,6 +329,15 @@ bool race_gpu_mesa_prepare(bool perspective,uint64_t generation) {
      * buffers, dispatch or native owner is created by preparation. */
     startup_open=(RaceStartupTrace){0};
     return prepare_program(perspective,generation)!=NULL;
+}
+bool race_gpu_mesa_prepare_track_af(uint64_t generation,unsigned requested,bool diagnostics) {
+    if(!requested)return true; /* OFF: no clocks, queries, programs or resources. */
+    if(!generation || eglGetCurrentContext()==EGL_NO_CONTEXT)return false;
+    startup_open=(RaceStartupTrace){0};
+    const bool previous=startup_recording;startup_recording=diagnostics;
+    const bool ready=track_af_capabilities() && prepare_program_variant(true,generation,true)!=NULL;
+    startup_recording=previous;
+    return ready;
 }
 bool race_gpu_mesa_release_generation(uint64_t generation) {
     if (!generation) return true;

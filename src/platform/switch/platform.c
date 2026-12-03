@@ -1724,6 +1724,24 @@ splash_submitted:
             switch_log(DIAGNOSTICS_INFO,"Race compute splash prepare: generation=%llu perspective=1 ready=%u cpu-us=%llu (blocking link only; no live ownership)",
                 (unsigned long long)generation,(unsigned)prepared,
                 (unsigned long long)(xport_timer_get()-prepare_start));
+            const unsigned af_requested=switch_live_track_af_request();
+            if(af_requested) {
+                const bool af_debug=switch_live_race_gpu_diagnostics();
+                const bool af_reporting=switch_live_track_af_reporting();
+                const uint64 af_start=af_reporting?xport_timer_get():0;
+                const bool af_prepared=prepared && race_gpu_mesa_prepare_track_af(generation,af_requested,af_debug);
+                if(af_reporting)switch_log(DIAGNOSTICS_INFO,
+                    "Race AF splash prepare: generation=%llu requested=%u ready=%u base-ready=%u cpu-us=%llu (link only; visible splash may exceed 5000 ms)",
+                    (unsigned long long)generation,af_requested,(unsigned)af_prepared,(unsigned)prepared,
+                    (unsigned long long)(xport_timer_get()-af_start));
+                if(af_debug && prepared) {
+                    const RaceStartupTrace *trace=race_gpu_mesa_startup_trace(NULL);
+                    for(unsigned i=0;i<trace->count && i<RACE_STARTUP_CAPACITY;++i)
+                        switch_log(DIAGNOSTICS_DEBUG,"Race AF splash phase: role=%s phase=%s elapsed-us=%llu (CPU; nested)",
+                            trace->spans[i].role,trace->spans[i].phase,
+                            (unsigned long long)(trace->spans[i].elapsed_ns/1000));
+                }
+            }
         }
         pump_applet(); /* resources restored before handling quit/HOME */
     }
