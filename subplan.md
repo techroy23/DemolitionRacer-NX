@@ -76,8 +76,11 @@ Six pre-existing untracked Switch test-output directories remain untouched.
 - [x] Located LEVEL1/LEVEL.DAT, STATIC/STATIC.DAT and VRM inputs in DATA/DD.DAT;
   inspect members in memory (do not extract assets). Existing private DRRCAP1
   `evidence/local/DRACER-dist-evidence-2026-11-25/racecap-v1.bin` is readable.
-- [ ] RED/GREEN bounded parsers; actual one-track run and selected input hashes.
-- [ ] Report numeric associations/remaining gates; update Task 1 checkboxes and commit.
+- [x] RED/GREEN bounded parsers; actual one-track run and selected input hashes.
+- [x] Report numeric associations/remaining gates; update Task 1 checkboxes and commit.
+- [ ] Certify a real track road/wall image, addressing/gutters/opaque footprint and
+  validated producer/depth provenance; qualify nonzero bounded-cache hits/rebuilds.
+  **Blocked; Task 1 is partial, not complete.**
 
 Ruling: use archive-member input as well as loose-file CLI inputs, because the
 local source assets are packed in DD.DAT. Read-only catalog semantics reuse
@@ -94,7 +97,20 @@ before GREEN (unknown window correctly declines). Actual STATIC records 27/37
 share a lookup name: original strict reader stopped; bounded numeric inventory
 now marks BOTH unsafe instead of aborting unrelated records. Duplicate and
 transitive-overlap regressions were observed RED then GREEN. E2-behind-NOP
-regression also failed before the command-span fix. Re-run actual metadata once
-with finalized window parser before findings commit; retain earlier evidence.
-Microcommit: explicit extractor/tests/subplan paths only; no private JSON staged.
+regression also failed before the command-span fix.
+Source/test microcommit: `c6777dc` (explicit extractor/tests/subplan paths only).
+Final actual run `metadata/level1-task1-02/metadata.json`: exit 0, selected input
+archive/capture hashes equal before/after, final numeric metadata equals -01.
+Findings/source guide: `_build/evidence/track-af-integration/metadata/METADATA-REPORT.md`.
+100 named records, 98 structurally unflagged; 24 OTs /25,824 packets; 2,448
+numeric matches across 19 named rectangles. **Zero certified track AF consumers**:
+legacy packet capture has no material/depth producer identity; no addressing/
+gutters or opaque expanded mip footprint proof. Cache simulation deliberately
+not run; cannot qualify hit/rebuild coverage for an unproved material.
+Next smallest discriminating read is one LEVEL1/CIR1.DAT RNC section, decoded
++724 object-offset table, one object's +48 face stream (+2 CLUT/+6 tpage), not a
+fabricated LEVEL.DAT bound table. See report source citations; this is recorded
+for the parent's next decision, not executed here. Plan Task 1 remains partial.
+Current microstep: focused findings/docs commit (this commit); private generated
+JSON/raw assets remain unstaged. No new renderer, YAML, build or hardware probe.
 Tasks 2–4 remain unauthorized and blocked.

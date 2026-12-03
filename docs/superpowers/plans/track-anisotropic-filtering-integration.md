@@ -34,10 +34,12 @@
 
 **Interfaces:** Proposed extractor CLI: `python3 tools/inspect_track_texture_metadata.py --level PATH --static PATH --stream-vrm PATH --static-vrm PATH --output NEW_DIRECTORY`. Owner: this task. Read loader directory offsets and 26-byte named records (+8 page, +10 CLUT, +22/+23 dimensions, +24/+25 origin); do not assume the static sprite table describes road images. Report identities/counts, source rectangles, addressing evidence and reject reasons; never export asset pixels.
 
-- [ ] Write/run RED parser tests (`python3 -m unittest discover -s tests -p test_track_texture_metadata.py`) for truncated/overlapping directories, missing-name sentinel, zero dimensions, aliases and UV-envelope-as-boundary rejection.
+- [x] Write/run RED parser tests (`python3 -m unittest discover -s tests -p test_track_texture_metadata.py`) for truncated/overlapping directories, missing-name sentinel, zero dimensions, aliases and UV-envelope-as-boundary rejection. **Executed: 17 focused tests PASS after RED; extractor supports read-only archive members as well as loose inputs.**
 - [ ] Implement read-only extraction and run GREEN; inspect one local track, joining actual stream material page/CLUT/UV with **independent** logical-image metadata and an existing tagged OT fixture/capture. Establish gutter or addressing behavior, opaque contents and nonzero validated road/wall consumers. If no trusted association, identify the smallest track-specific LEVEL.DAT material table to decode next and STOP; no renderer or settings activation.
 - [ ] Record real image sizes, eligible job count, source/CLUT writer frequency and reuse. Simulate one-entry/one-rebuild-per-OT cache in packet order. Require nonzero eligible hits under the caps below; otherwise bring the measured counterexample back for design approval, not a blanket disabled implementation.
-- [ ] Commit extractor/tests/evidence summary and subplan explicitly. Review this metadata result before Task 2.
+- [x] Commit extractor/tests/evidence summary and subplan explicitly. Review this metadata result before Task 2.
+
+**Task 1 executed / partial:** `_build/evidence/track-af-integration/metadata/METADATA-REPORT.md` records the actual LEVEL1 run, member/input hashes and source guide. 100 named records (two unsafe duplicate lookup identities); 2,448 capture packets numerically fit 19 independent named rectangles, but none is certified as a road/wall producer with safe addressing/opaque mip footprint. Cache simulation is blocked, not passed. Source tracing identifies the next discriminating table as **one LEVEL1/CIR1.DAT RNC section → decoded +724 object offset table → object +48 face stream**, not an invented LEVEL.DAT texture-bound table. First inspect one such face's page/CLUT against independent records. Tasks 2–4 remain blocked/unapproved. Source/test commit `c6777dc`; required empty checkpoint `d60177a`.
 
 ### Task 2: Bounded decoded-color cache at ordered submission boundaries
 
@@ -74,4 +76,4 @@
 
 ## Completion / approval boundary
 
-Plan prepared only; Tasks 1–4 are unexecuted. Capability is established, but real-track eligibility, useful budget coverage, visual quality, game performance and lifecycle are not. Task 1 is the smallest next evidence delivery; later renderer work cannot proceed merely because AF16 was advertised or synthetic panels passed. No new capability probe, NRO or settings change is authorized by this document.
+Task 1 metadata reader/tests and actual LEVEL1 inspection executed; eligibility/cache-usefulness gates remain partial/blocked. Tasks 2–4 are unexecuted and unapproved. Capability is established, but real-track eligibility, useful budget coverage, visual quality, game performance and lifecycle are not. The next smallest read is the single CIR1 section/object/face identified in Task 1's report; later renderer work cannot proceed merely because AF16 or numeric UV containment passed. No new capability probe, NRO or settings change is authorized by this document.
